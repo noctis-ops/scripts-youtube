@@ -9,7 +9,8 @@ Auto-Ranking Viral Factory (Split + Sort + Hook + Title + CapCut Build + Auto-Ex
 4. يقسمها إلى Part_1, Part_2... ويرتب كل جزء من #5 إلى #1.
 5. يولّد Hook Teaser من المقطع #1: لقطة رد فعل تحجب السبب إن وُجدت، وإلا 2ث قبل الذروة بـ 0.2ث.
 6. يكتب العناوين بمعادلات GOLD REPORT ويبني مشاريع CapCut (عربي + إنجليزي):
-   [Hook 2s] -> [#5] -> [#4] -> [#3] -> [#2] -> [#1] مع عد تنازلي 3-2-1 + whoosh + مؤثرات _SFX.
+   [Hook 2s] -> [#5] -> [#4] -> [#3] -> [#2] -> [#1] مع عد تنازلي 3-2-1 + whoosh + مؤثرات _SFX
+   + تعليق صوتي وكابشن كلمة بكلمة وملف srt عبر voice_module.
    المبادئ وبيانات القنوات تدخل البرومبت عبر skill_module، والمؤثرات تُختار عبر sfx_module.
 7. يفتح CapCut تلقائياً ويصدّر كل مشروع بجودة 1080p 60fps (اختياري/آلي).
 """
@@ -34,9 +35,11 @@ import time
 import uuid
 from pathlib import Path
 
+from export_check import report as report_export
 from preprocess_module import clean_batch, list_mp4s
 from sfx_module import MOMENT_WORDS, normalize_cues, plan_sfx
 from skill_module import load_channel_skill, load_principles
+from voice_module import captions, duck_clip, music_bed, schedule, srt_text, synthesize
 # ---------------------------------------------------------------------------
 # إعدادات عامة ومسارات النظام
 # ---------------------------------------------------------------------------
@@ -87,7 +90,16 @@ SFX_FADE_OUT_SEC = 0.25
 
 # ---- حقول النشر الإضافية ----
 KEYWORDS_MAX_CHARS = 480         # حد يوتيوب 500 حرف لمجموع الكلمات المفتاحية
-VOICE_MAX_WORDS = 14
+
+# ---- التعليق الصوتي والكابشن ----
+VOICE_MAX_WORDS = 10             # المطلوب من Gemini
+VOICE_HARD_MAX_WORDS = 12        # أطول من هذا يُحذف؛ السماح بكلمتين يمنع خسارة سطر جيد
+VOICE_MIN_WORDS = 5
+VOICE_WORDS_PER_SEC = {"en": 2.7, "ar": 2.2}
+VOICE_VOLUME = 1.0               # الملف نفسه مضبوط على ذروة -4dB
+CAPTION_Y = -0.34                # أسفل منتصف الشاشة: القائمة والتعليقات تشغل المنتصف نفسه
+CAPTION_SIZE = 14
+CAPTION_COLOR = [1.0, 0.7607843279838562, 0.10196078568696976]   # ذهبي القالب، ليتميز عن التعليقات البيضاء
 
 GOLD_REPORT_PATH = Path(os.environ.get(
     "GOLD_REPORT_PATH", Path(__file__).resolve().parent / "GOLD_REPORT.json"))
@@ -120,15 +132,16 @@ def get_video_info(video_path: Path) -> tuple[int, int, int]:
         cmd = [
             "ffprobe", "-v", "error",
             "-select_streams", "v:0",
-            "-show_entries", "stream=width,height:format=duration",
+            "-show_entries", "stream=width,height,duration:format=duration",
             "-of", "json",
             str(video_path),
         ]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, check=True)
             info = json.loads(res.stdout)
-            dur_sec = float(info["format"]["duration"])
             streams = info.get("streams", [{}])
+            # مدة الصورة نفسها: الصوت قد يكون أطول، فيبقى ذيل بلا إطارات على التايم لاين
+            dur_sec = float(streams[0].get("duration") or info["format"]["duration"])
             w = int(streams[0].get("width", 1080))
             h = int(streams[0].get("height", 1920))
             return int(round(dur_sec * 1_000_000)), w, h
@@ -470,15 +483,34 @@ def _new_track_like(base_track: dict, segments: list[dict]) -> dict:
     track["id"] = _new_id()
     track["segments"] = segments
     return track
-def build_sfx_segments(draft: dict, base_seg: dict, plan: list[dict],
-                       clip_windows: dict[int, tuple[int, int]], gap_dur: int) -> list[dict]:
-    """يحوّل sfx_plan إلى segments صوتية غير متداخلة على التايم لاين النهائي."""
-    # ننسخ شكل segment الموسيقى دون خصائصها: التلاشي والإيقاع ومفاتيح مستوى الصوت تخص الأغنية
+def _local_audio_material(draft: dict, base_id: str, path: Path, name: str, full: int) -> dict | None:
+    """مادة صوت لملف محلي بهوية مستقلة، حتى لا يربطها CapCut بأغنية القالب."""
+    mat = _clone_material(draft, "audios", base_id)
+    if mat is not None:
+        mat.update(type="extract_music", category_name="local", category_id="", name=name,
+                   path=str(path.resolve()).replace("\\", "/"), duration=full, wave_points=[],
+                   local_material_id=mat["id"], music_id=mat["id"], effect_id="", formula_id="")
+    return mat
+def _sound_segment(draft: dict, base_seg: dict, path: Path, name: str, full: int,
+                   offset: int, start: int, dur: int, volume: float) -> dict | None:
+    """segment صوتي بشكل segment الموسيقى دون خصائصها: التلاشي والإيقاع ومفاتيح المستوى تخص الأغنية."""
     keep = {m.get("id") for cat in ("speeds", "sound_channel_mappings", "placeholder_infos", "vocal_separations")
             for m in draft["materials"].get(cat) or [] if isinstance(m, dict)}
-    shell = {**base_seg, "common_keyframes": [], "keyframe_refs": [], "speed": 1.0,
-             "volume": SFX_VOLUME, "last_nonzero_volume": SFX_VOLUME,
-             "extra_material_refs": [x for x in base_seg.get("extra_material_refs") or [] if x in keep]}
+    mat = _local_audio_material(draft, base_seg["material_id"], path, name, full)
+    if mat is None:
+        return None
+    seg = _clone_segment(draft, {**base_seg, "common_keyframes": [], "keyframe_refs": [], "speed": 1.0,
+                                 "volume": volume, "last_nonzero_volume": volume, "extra_material_refs": [
+                                     x for x in base_seg.get("extra_material_refs") or [] if x in keep]})
+    for speed in draft["materials"].get("speeds") or []:
+        if speed.get("id") in seg["extra_material_refs"]:
+            speed.update(speed=1.0, mode=0, curve_speed=None)
+    seg.update(material_id=mat["id"], source_timerange={"start": offset, "duration": dur},
+               target_timerange={"start": start, "duration": dur})
+    return seg
+def build_sfx_segments(draft: dict, base_seg: dict, plan: list[dict],
+                       clip_windows: dict[int, tuple[int, int]], gap_dur: int, voice_starts: list[int]) -> list[dict]:
+    """يحوّل sfx_plan إلى segments صوتية غير متداخلة على التايم لاين النهائي."""
     cues = sorted(((clip_windows[c["rank"]][0] + int(c["time"] * 1_000_000), c) for c in plan), key=lambda x: x[0])
     segments: list[dict] = []
     for i, (start, cue) in enumerate(cues):
@@ -487,29 +519,45 @@ def build_sfx_segments(draft: dict, base_seg: dict, plan: list[dict],
         limit = win_start + win_dur + gap_dur                  # لا يمتد إلى المقطع التالي
         if i + 1 < len(cues):
             limit = min(limit, cues[i + 1][0])                 # segments المسار الواحد لا تتداخل
+        limit = min([limit, *(v for v in voice_starts if v > start)])     # ولا يغطي كلام المعلق
         dur = min(full - offset, int(SFX_MAX_SEC * 1_000_000), limit - start)
         if dur < SFX_MIN_SEC * 1_000_000:
             log(f"    ! تخطّي المؤثر {cue['name']} (#{cue['rank']}): لا يتسع له الوقت المتبقي")
             continue
-        mat = _clone_material(draft, "audios", base_seg["material_id"])
-        if mat is None:
+        seg = _sound_segment(draft, base_seg, cue["path"], cue["name"], full, offset, start, dur, SFX_VOLUME)
+        if seg is None:
             return segments
-        # هوية ملف محلي مستقلة، حتى لا يربطه CapCut بأغنية القالب
-        mat.update(type="extract_music", category_name="local", category_id="", name=cue["name"],
-                   path=str(cue["path"].resolve()).replace("\\", "/"), duration=full, wave_points=[],
-                   local_material_id=mat["id"], music_id=mat["id"], effect_id="", formula_id="")
-        seg = _clone_segment(draft, shell)
-        for speed in draft["materials"].get("speeds") or []:
-            if speed.get("id") in seg["extra_material_refs"]:
-                speed.update(speed=1.0, mode=0, curve_speed=None)
-        seg["material_id"] = mat["id"]
-        seg["source_timerange"] = {"start": offset, "duration": dur}
-        seg["target_timerange"] = {"start": start, "duration": dur}
         if dur < full - offset:                                # قُصّ قبل نهايته: تلاشٍ بدل القطع الحاد
             fade = {"id": _new_id(), "fade_in_duration": 0, "fade_type": 0, "type": "audio_fade",
                     "fade_out_duration": min(int(SFX_FADE_OUT_SEC * 1_000_000), dur // 2)}
             draft["materials"].setdefault("audio_fades", []).append(fade)
             seg["extra_material_refs"].append(fade["id"])
+        segments.append(seg)
+    return segments
+def build_caption_segments(draft: dict, base_seg: dict, items: list[dict]) -> list[dict]:
+    """كابشن التعليق الصوتي بخط تعليقات القالب، في وسط العرض. سطر الهوك مستثنى: نصه معروض أصلاً."""
+    segments: list[dict] = []
+    for cap in captions([i for i in items if i["key"] != "hook"]):
+        mat = _clone_material(draft, "texts", base_seg["material_id"])
+        if mat is None:
+            break
+        update_capcut_rich_text(mat, cap["text"])
+        content = json.loads(mat["content"])
+        for style in content["styles"]:
+            style["size"] = CAPTION_SIZE
+            style.setdefault("fill", {}).setdefault("content", {})["solid"] = {"color": CAPTION_COLOR}
+        # العرض الثابت يخص تعليقات القالب؛ بدونه لا ينكسر الكابشن إلى سطرين
+        mat.update(content=json.dumps(content, ensure_ascii=False), font_size=float(CAPTION_SIZE), alignment=1,
+                   fixed_width=-1.0, fixed_height=-1.0,
+                   text_color="#" + "".join(f"{round(c * 255):02X}" for c in CAPTION_COLOR))
+        seg = _clone_segment(draft, base_seg)
+        start = int(cap["start"] * 1_000_000)
+        if segments:                                           # تقريب الأزمنة لا يصنع تداخلاً
+            prev = segments[-1]["target_timerange"]
+            start = max(start, prev["start"] + prev["duration"])
+        seg.update(material_id=mat["id"],
+                   target_timerange={"start": start, "duration": max(1, int(cap["end"] * 1_000_000) - start)})
+        seg["clip"]["transform"] = {"x": 0.0, "y": CAPTION_Y}
         segments.append(seg)
     return segments
 def _segment_refs(draft: dict) -> set[str]:
@@ -596,6 +644,20 @@ def build_capcut_project(
         cursor += dur + gap_dur
     total_duration = cursor
 
+    # 1a. جدولة التعليق الصوتي وخفض صوت المقاطع أثناءه (نسخ بصوت معدّل؛ ملفات الجزء الأصلية لا تُمس)
+    voices = schedule((part_data.get("voices") or {}).get(lang) or {},
+                      {r: (a / 1e6, d / 1e6) for r, (a, d) in clip_windows.items()}, gap_dur / 1e6, hook_dur / 1e6,
+                      part_data.get("sfx_plan") or [], part_data.get("event_sec") or {}, log)
+    speech = [(v["start"], v["end"]) for v in voices]
+    audio_dir = part_folder / f"_Audio_{lang.upper()}"
+    def media_for(source: Path, start_us: int, dur_us: int) -> Path:
+        a, b = start_us / 1e6, (start_us + dur_us) / 1e6
+        inside = [(x - a, y - a) for x, y in speech if y > a and x < b]
+        return duck_clip(source, audio_dir / source.name, inside) if inside else source
+    clip_media = {r: media_for(part_folder / f"{r}.mp4", *clip_windows[r]) for r in CLIP_NUMBERS}
+    if use_hook:
+        hook_path = media_for(hook_path, 0, hook_dur)  # type: ignore[arg-type]
+
     # 1b. فصل هوك القالب إن وُجد: 12 segment = [هوك][فاصل] ثم 5 مقاطع مع فواصلها
     refs_before = _segment_refs(draft)
     hook_inserted = False
@@ -632,7 +694,7 @@ def build_capcut_project(
         for idx, rank in enumerate(CLIP_NUMBERS):
             clip_seg_idx = idx * 2
             gap_seg_idx = idx * 2 + 1
-            new_vid_path = str((part_folder / f"{rank}.mp4").resolve()).replace("\\", "/")
+            new_vid_path = str(clip_media[rank].resolve()).replace("\\", "/")
             dur, w, h = clip_specs[rank]
             if clip_seg_idx < len(segs):
                 seg = segs[clip_seg_idx]
@@ -744,6 +806,12 @@ def build_capcut_project(
     elif hook_text_track:                              # لا هوك في هذا الجزء: لا يبقى نصه القديم
         draft["tracks"].remove(hook_text_track)
 
+    # 3c. كابشن التعليق الصوتي في مسار نصي مستقل
+    if voices and len(text_tracks) > 2 and text_tracks[2]["segments"]:
+        caption_segs = build_caption_segments(draft, text_tracks[2]["segments"][0], voices)
+        if caption_segs:
+            draft["tracks"].append(_new_track_like(text_tracks[2], caption_segs))
+
     # 4. ضبط طول الصوت الخلفي
     audio_tracks = [t for t in draft["tracks"] if t["type"] == "audio"]
     audio_track = audio_tracks[0] if audio_tracks else None
@@ -757,6 +825,18 @@ def build_capcut_project(
         audio_unit_dur = (audio_mat["duration"] if audio_mat else 17_866_666) - audio_from
         new_audio_segs = []
         a_cursor = 0
+        bed = music_bed(Path(audio_mat["path"]), audio_from / 1e6, total_duration / 1e6,
+                        float(first_audio.get("volume", 1.0)), speech, audio_dir / "music.wav") \
+            if speech and audio_mat else None
+        if bed:                       # الموسيقى نفسها بنفس مستواها، ملف واحد مخفوض أثناء الكلام
+            bed_mat = _local_audio_material(draft, first_audio["material_id"], bed, bed.name, total_duration)
+            bed_seg = _clone_segment(draft, first_audio)
+            bed_seg.update(material_id=bed_mat["id"], source_timerange={"start": 0, "duration": total_duration},
+                           target_timerange={"start": 0, "duration": total_duration})
+            new_audio_segs.append(bed_seg)
+            a_cursor = total_duration
+        elif speech:
+            log("    ! تعذّرت قراءة موسيقى القالب؛ تبقى بمستواها أثناء كلام المعلق.")
         while a_cursor < total_duration:
             rem = total_duration - a_cursor
             chunk = min(audio_unit_dur, rem)
@@ -784,15 +864,27 @@ def build_capcut_project(
             log(f"    ! {WHOOSH_FILENAME} غير موجود في _Templates؛ الهوك بدون whoosh.")
 
         # 4c. مؤثرات _SFX على مسار صوت مستقل
-        sfx_segs = build_sfx_segments(draft, first_audio, part_data.get("sfx_plan") or [], clip_windows, gap_dur)
+        sfx_segs = build_sfx_segments(draft, first_audio, part_data.get("sfx_plan") or [], clip_windows, gap_dur,
+                                      [int(v["start"] * 1_000_000) for v in voices])
         if sfx_segs:
             sfx_track = _new_track_like(audio_track, sfx_segs)
             sfx_track["attribute"] = 0       # لا نرث كتم مسار الموسيقى إن وُجد
             draft["tracks"].append(sfx_track)
-    elif part_data.get("sfx_plan"):
-        log("    ! القالب بلا مسار صوت؛ لا يمكن إدراج مؤثرات _SFX.")
 
-    # 4d. تنظيف: مواد ما أزيل من القالب (مسارات فيديو سابق)، وترقيم المسارات كما يتوقعه CapCut
+        # 4d. التعليق الصوتي على مسار مستقل
+        voice_segs = []
+        for v in voices:
+            start, dur = int(v["start"] * 1_000_000), int(v["duration"] * 1_000_000)
+            voice_segs.append(_sound_segment(draft, first_audio, v["path"], v["path"].name, dur, 0, start,
+                                             min(dur, total_duration - start), VOICE_VOLUME))
+        if voice_segs:
+            voice_track = _new_track_like(audio_track, voice_segs)
+            voice_track["attribute"] = 0
+            draft["tracks"].append(voice_track)
+    elif part_data.get("sfx_plan") or voices:
+        log("    ! القالب بلا مسار صوت؛ لا يمكن إدراج المؤثرات ولا التعليق الصوتي.")
+
+    # 4e. تنظيف: مواد ما أزيل من القالب (مسارات فيديو سابق)، وترقيم المسارات كما يتوقعه CapCut
     draft["tracks"] = [t for t in draft["tracks"] if t["segments"]]
     orphaned = refs_before - _segment_refs(draft)
     for category, items in draft["materials"].items():
@@ -826,6 +918,17 @@ def build_capcut_project(
             meta_file.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         except Exception:
             pass
+    # 7. ملف الترجمة: بجانب مقاطع الجزء، وفي مجلد التصدير باسم الفيديو
+    if voices:
+        srt = srt_text(voices)
+        (part_folder / f"{lang}.srt").write_text(srt, encoding="utf-8")
+        if os.name == "nt" or EXPORT_TARGET_DIR.is_dir():
+            try:
+                EXPORT_TARGET_DIR.mkdir(parents=True, exist_ok=True)
+                (EXPORT_TARGET_DIR / f"{project_name}.{lang}.srt").write_text(srt, encoding="utf-8")
+            except OSError as exc:
+                log(f"    ! تعذّر حفظ الترجمة في مجلد التصدير: {exc}")
+        log(f"    [ترجمة] {lang}.srt")
     return dest_dir
 # ---------------------------------------------------------------------------
 # الأتمتة الآلية لتصدير الفيديوهات من CapCut والتحقق من ملفات MP4
@@ -1387,6 +1490,7 @@ def auto_export_capcut_projects(project_names: list[str], export_out_dir: Path |
                 if not ok:
                     raise RuntimeError(details)
                 log(f"    [نجاح مُتحقق] {name}.mp4 — {details}")
+                report_export(output_file, log)
                 succeeded.append(name)
                 project_ok = True
                 if backup and backup.exists():
@@ -1559,6 +1663,12 @@ def organize_and_build_all(
         txt_path = part_folder / OUTPUT_FILENAME
         txt_path.write_text(txt_content, encoding="utf-8")
         log(f"    [OK] تم إنشاء: {txt_path.name}")
+
+        # التعليق الصوتي (Hook_Line ثم Voice_5..Voice_1) لكل لغة
+        part["voices"] = {}
+        for lang in ("en", "ar"):
+            lines_out = {"hook": part[lang].get("hook_line") or HOOK_TEXT[lang], **(part[lang].get("voice") or {})}
+            part["voices"][lang] = synthesize(lines_out, lang, part_folder / f"_Audio_{lang.upper()}", log)
 
         # بناء مشروع CapCut الإنجليزي والعربي
         proj_en_name = f"{base_folder.name}Part{p_idx}_EN"
@@ -1794,6 +1904,9 @@ If something is not clearly visible/audible write "unclear". Never invent detail
 - subject: who/what is in the clip (e.g. "toddler + golden retriever", "man at the gym")
 - what_happens: ONE factual sentence in order (setup -> turning point -> result)
 - standout_detail: the single most distinctive visual/audio detail (expression, background object, timing, sound)
+- comic_point: the exact illogical action or split-second that makes this clip funny or surprising: who does what to WHICH
+    object, and why it makes no sense (the wrong assumption, the forgotten fact, the misread situation). Watch the seconds
+    around the event twice before writing it. Not the setting, not the activity in general. "none" if there is no such moment.
 - audio_note: speech/music/sounds that matter (and the spoken language), or "none"
 - viewer_emotion: dominant emotion of an average viewer (laughter, awww, awe, shock, curiosity, satisfaction, tension)
 - peak_timestamp_sec: float, 1 decimal, seconds measured from the START of THAT clip
@@ -1835,7 +1948,7 @@ If something is not clearly visible/audible write "unclear". Never invent detail
 OUTPUT: valid JSON only (no markdown):
 {{
   "clips_analysis": {{
-    "Clip_1": {{"content_type": "", "category": "", "subject": "", "what_happens": "", "standout_detail": "",
+    "Clip_1": {{"content_type": "", "category": "", "subject": "", "what_happens": "", "standout_detail": "", "comic_point": "",
                "audio_note": "", "viewer_emotion": "", "peak_timestamp_sec": 0.0, "quality_score": 0,
                "reaction_shot": {{"time_sec": null, "hides_cause": false}}, "sfx_cues": [],
                "scores": {{"hook": 0, "payoff": 0, "shareability": 0}},
@@ -1880,7 +1993,7 @@ You write the on-screen micro-titles and the packaging copy for {num_parts} comp
 Your writing is the channel's COMPETITIVE EDGE: many channels post the same clips, but the viewer shares the one with the smarter line.
 (It is also what makes each video clearly transformative original work rather than a plain re-upload.)
 INPUT: for each part, five ranked clips (#5 shown first -> #1 shown last) with factual analysis already done by a vision analyst
-(content_type, category, what_happens, standout_detail, viewer_emotion, safety). Trust those facts. Never invent events that are not in them.
+(content_type, category, what_happens, standout_detail, comic_point, viewer_emotion, safety). Trust those facts. Never invent events that are not in them.
 ## 0. RANK ROLES (tune the label to its position)
 - #5 = OPENING HOOK: the label must grab attention in the first second and make people stay.
 - #4, #3, #2 = building momentum: each label should feel a notch stronger than the previous one.
@@ -1893,6 +2006,8 @@ The viewer already SEES the action, so the label must ADD something. Apply three
   - 1-SECOND TEST: readable and understood instantly, with no explanation.
   - SHARE TEST: would someone tag a friend because of this line? If not, rewrite it.
 Never describe the action literally. Never use a generic label that could fit any clip.
+AIM: when comic_point is not "none", the label and the voice line are built on THAT exact moment (the illogical act, the
+forgotten fact), not on the place, the weather or the activity. Keep the same dry wit; only the target gets sharper.
 ## 2. READ THE GENRE: choose the voice from content_type
 - FAIL_FUNNY / ANIMAL_FUNNY -> COMEDY. The viewer must laugh twice (the clip, then the line).
   Be sarcastic about the SITUATION (gravity, physics, bad decisions, the object), never about the person's body, looks, or suffering.
@@ -1946,10 +2061,12 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
 ## 7. COMPILATION PACKAGING
 - theme_analysis: decide if the 5 clips are "uniform" (same theme) or "mixed".
 - topic_en / topic_ar: 2 to 3 words ONLY, no "Ranking", no "Part N". (The ON-SCREEN video title becomes "Ranking <topic>".)
-  * uniform -> precise topic ("Craziest Gym Moments").
+  * uniform -> precise topic that names the shared subject.
   * mixed -> a smart UMBRELLA that is true for ALL five clips (shared vibe/format/emotion, e.g. "Wildest Random Moments").
     Never name a subject that applies to only some clips. Never mislead.
-  * Use power words (Craziest, Wildest, Unreal / أغرب، أجنّ، أقوى) only if the clips deliver.
+  * The power word must match why people watch THESE clips. Mostly funny clips or fails -> say it is funny: Funniest, Fails,
+    Hilarious / أضحك، أطرف، سقطات. Craziest, Wildest, Unreal / أغرب، أجنّ، أقوى are only for clips that are truly
+    shocking, strange or impressive, never as a generic label for comedy. Cute -> a warm word. Never mislead.
   * The Arabic topic is written independently, not translated.
 - post_title: a standalone viral Shorts title. Do NOT prefix it with "Ranking"/"ترتيب" and do NOT add "Part N".
   Use ONE of these styles (vary across parts):
@@ -1969,8 +2086,17 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
   for THESE clips with the relevant search phrases from section 6.7. Skip any phrase that does not match the clips.
 - hook_line: 2 to {HOOK_LINE_MAX_WORDS} words + one emoji, shown over the 2-second teaser cut from clip #1 while the system adds
   a 3-2-1 countdown. Techniques: Reaction Before Action + Countdown Tension. It must not reveal what happens and has no digits.
-- voice: one spoken narrator line per rank, max {VOICE_MAX_WORDS} words, no emoji, natural when read aloud. It adds to the label
+- voice: one spoken narrator line per rank, no emoji, natural when read aloud. It adds to the label
   (never repeats it), leads into the clip, and for rank 1 builds suspense without spoiling. Same safety rules as the labels.
+  * LENGTH: aim for 7 to {VOICE_MAX_WORDS} words and never exceed the clip's voice_slot (max_words_en / max_words_ar): a real voice reads
+    it and must be silent before the fall. Write the funny line first, then cut the set-up words (what the viewer already sees),
+    never the punchline. If the joke dies when shortened, pick a different, naturally shorter joke. A complete sentence, not a fragment.
+  * TIMING: voice_slot.speak says when it is heard. "before" -> set the trap, do not reveal the result.
+    "after" -> the event has just happened: a dry verdict on it.
+  * PUNCTUATION IS THE ACTING DIRECTION (a text-to-speech voice performs it): "!" = burst of energy, "..." = a beat of suspense right
+    before the funny word, "?" = rising tone, "," = short breath. At most one "..." per line, only where the pause makes it funnier.
+    No ALL CAPS, no symbols, numbers written as words. Arabic uses ، ؟ ! and ... the same way.
+  hook_line is read aloud too: it may end with "!" or "..." before its emoji.
 ## 8. ANTI-REPETITION
 - Never use these cliches or close paraphrases. EN: {cliches_en} | AR: {cliches_ar}
 - Never reuse a label inside this batch (either language).
@@ -2048,6 +2174,8 @@ def validate_analysis(data: dict, num_parts: int, expected_ids: set[str], clip_m
         # حقول إبداعية اختيارية: تُنظَّف ولا تُفشل التحليل
         flagged = _truthy((info.get("safety") or {}).get("flag")) if isinstance(info.get("safety"), dict) else False
         info["sfx_cues"] = [] if flagged else normalize_cues(info.get("sfx_cues"), dur)
+        if dur:
+            info["duration_sec"] = round(dur, 1)
 
     chosen: list[str] = []
     for idx, part in enumerate(parts, start=1):
@@ -2095,6 +2223,24 @@ def reaction_start(info: dict) -> float | None:
     except (TypeError, ValueError):
         return None
     return t if math.isfinite(t) and t >= 0 else None
+def event_second(info: dict) -> float | None:
+    """اللحظة التي يجب أن يسكت قبلها المعلق: أول مؤثر مقترح، وإلا نصف ثانية بعد نقطة قص الهوك."""
+    if info.get("sfx_cues"):
+        return min(c["time_sec"] for c in info["sfx_cues"])
+    peak = info.get("peak_timestamp_sec")
+    return peak + 0.5 if isinstance(peak, (int, float)) else None
+def voice_slot(info: dict) -> dict:
+    """متى يُسمع التعليق وكم كلمة يتسع لها، حتى يكتب Gemini سطراً يناسب الوقت الفعلي."""
+    event, dur = event_second(info), info.get("duration_sec")
+    if event is None:
+        return {"speak": "before", "max_words_en": VOICE_MAX_WORDS, "max_words_ar": VOICE_MAX_WORDS}
+    before = event - 0.4                                       # نصف ثانية صمت، مع بداية مبكرة داخل الفاصل
+    after = dur - event - 1.4 if dur else 0.0
+    speak, room = ("before", before) if before * VOICE_WORDS_PER_SEC["en"] >= VOICE_MIN_WORDS or before >= after \
+        else ("after", after)
+    limits = {f"max_words_{lang}": min(VOICE_MAX_WORDS, max(3, int(room * rate)))
+              for lang, rate in VOICE_WORDS_PER_SEC.items()}
+    return {"speak": speak, **limits}
 def normalize_extras(block: dict, lang: str) -> None:
     """ينظّف keywords و hook_line و voice في مكانها؛ أي قيمة غير صالحة تُحذف بدل إفشال مرحلة الكتابة."""
     line = one_line(block.get("hook_line") or "")
@@ -2105,7 +2251,7 @@ def normalize_extras(block: dict, lang: str) -> None:
     block["voice"] = {}
     for n in CLIP_NUMBERS:
         spoken = one_line(_EMOJI_RE.sub("", str(voice.get(str(n)) or "")).replace("\ufe0f", ""))
-        if _blocked_word(spoken, lang) or len(spoken.split()) > VOICE_MAX_WORDS:
+        if _blocked_word(spoken, lang) or len(re.findall(r"[\w'’-]*\w[\w'’-]*", spoken)) > VOICE_HARD_MAX_WORDS:
             spoken = ""
         block["voice"][str(n)] = spoken
     keywords: list[str] = []
@@ -2356,6 +2502,7 @@ def _writer_input(analysis: dict) -> str:
         for n in CLIP_NUMBERS:
             cid = part["ranking_order"][str(n)]
             facts = analysis["clips_analysis"].get(cid, {})
+            facts = {**facts, "voice_slot": voice_slot(facts)}
             lines.append(f"  Rank #{n} [{roles[n]}] = {cid}: {json.dumps(facts, ensure_ascii=False)}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
@@ -2385,6 +2532,8 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
                 top = analysis["clips_analysis"].get(order["1"], {})
                 wp["hook_peak_sec"] = top.get("peak_timestamp_sec")      # ذروة #1 لقص الهوك
                 wp["hook_reaction_sec"] = reaction_start(top)
+                wp["event_sec"] = {n: event_second(analysis["clips_analysis"].get(order[str(n)], {}))
+                                   for n in CLIP_NUMBERS}
                 wp["categories"] = [analysis["clips_analysis"].get(order[str(n)], {}).get("category")
                                     for n in CLIP_NUMBERS]
             errors = validate_result(data, num_parts, expected_ids, history)
