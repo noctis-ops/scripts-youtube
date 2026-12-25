@@ -326,7 +326,8 @@ def captions(items: list[dict], per_group: int = 2) -> list[dict]:
             end = nxt[0]["start"] if nxt and nxt[0]["start"] - g[-1]["end"] < 0.4 else g[-1]["end"] + 0.1
             text = re.sub(r"[.…,،:;]+$", "", " ".join(w["text"] for w in g))
             if end - g[0]["start"] >= 0.05 and text:
-                out.append({"text": text, "start": g[0]["start"], "end": end})
+                out.append({"text": text, "start": g[0]["start"], "end": end,
+                            "words": [dict(w) for w in g]})
     return out
 
 

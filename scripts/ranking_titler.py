@@ -534,8 +534,28 @@ def build_sfx_segments(draft: dict, base_seg: dict, plan: list[dict],
             seg["extra_material_refs"].append(fade["id"])
         segments.append(seg)
     return segments
-def build_caption_segments(draft: dict, base_seg: dict, items: list[dict]) -> list[dict]:
-    """كابشن التعليق الصوتي بخط تعليقات القالب، في وسط العرض. سطر الهوك مستثنى: نصه معروض أصلاً."""
+CAPTION_LANGUAGES = {"en": "en-US", "ar": "ar-EG"}   # أسماء اللغات كما يكتبها CapCut في مواد الترجمة
+
+
+def build_caption_segments(draft: dict, base_seg: dict, items: list[dict], lang: str = "en") -> list[dict]:
+    """كابشن التعليق الصوتي كترجمة رسمية (مسارها يُعلَّم flag=1 في الموقع المستدعي)،
+    بخط تعليقات القالب، في وسط العرض. سطر الهوك مستثنى: نصه معروض أصلاً.
+
+    البنية مأخوذة من مسودة CapCut حقيقية فيها ترجمة معروفة: مادة type=subtitle مع
+    add_type=1 وrecognize_task_id وrecognize_text وlanguage وgroup_id، ومهمة واحدة
+    type=10 في config.subtitle_taskinfo تربط الأسطر كلها. بدونها يعامل CapCut المقاطع
+    كنصوص عادية، وعند تطبيق قالب Captions يستبدل نصها بعينة القالب الافتراضية.
+    """
+    language = CAPTION_LANGUAGES.get(lang, "en-US")
+    task_id = f"{uuid.uuid4().hex[:24]}_0_0"
+    group_id = f"{language}_{int(time.time() * 1000)}"
+    config = draft.setdefault("config", {})
+    tasks = config.setdefault("subtitle_taskinfo", []) or []
+    if not any(isinstance(t, dict) and t.get("id") == task_id for t in tasks):
+        tasks.append({"id": task_id, "type": 10, "language": language, "content": "",
+                      "remove_invalid_task_id": "", "ai_accurate_recognize_enable": False,
+                      "supplies_commit_id": "", "is_local_asr": False})
+    config["subtitle_taskinfo"] = tasks
     segments: list[dict] = []
     for cap in captions([i for i in items if i["key"] != "hook"]):
         mat = _clone_material(draft, "texts", base_seg["material_id"])
@@ -550,20 +570,29 @@ def build_caption_segments(draft: dict, base_seg: dict, items: list[dict]) -> li
         mat.update(content=json.dumps(content, ensure_ascii=False), font_size=float(CAPTION_SIZE), alignment=1,
                    fixed_width=-1.0, fixed_height=-1.0,
                    text_color="#" + "".join(f"{round(c * 255):02X}" for c in CAPTION_COLOR))
-        # كابشن رسمي يتعرف عليه CapCut: بدونهما يعامل المقاطع كنصوص عادية فلا تظهر
-        # قوالب Captions لها (نفس إصلاح pyJianYingDraft #148 وcapcut-cli). لا يغيران الشكل.
+        # علامات الترجمة الرسمية: هي ما يجعل CapCut يعرض قوالب Captions على هذه الأسطر
+        # ويقرأ منها نصها الحقيقي عند تطبيقه (pyJianYingDraft #148 وcapcut-cli). لا تغير الشكل.
         cti = mat.get("caption_template_info") or {}
         cti.update({"category_id": "", "category_name": "", "effect_id": "", "is_new": False, "resource_id": ""})
-        mat["caption_template_info"] = cti
-        mat["sub_type"] = 1
+        mat.update(type="subtitle", sub_type=1, add_type=1, caption_template_info=cti,
+                   recognize_task_id=task_id, recognize_text=cap["text"], language=language,
+                   group_id=group_id, subtitle_keywords={"range": []})
         seg = _clone_segment(draft, base_seg)
         start = int(cap["start"] * 1_000_000)
         if segments:                                           # تقريب الأزمنة لا يصنع تداخلاً
             prev = segments[-1]["target_timerange"]
             start = max(start, prev["start"] + prev["duration"])
-        seg.update(material_id=mat["id"],
-                   target_timerange={"start": start, "duration": max(1, int(cap["end"] * 1_000_000) - start)})
+        duration = max(1, int(cap["end"] * 1_000_000) - start)
+        seg.update(material_id=mat["id"], target_timerange={"start": start, "duration": duration})
         seg["clip"]["transform"] = {"x": 0.0, "y": CAPTION_Y}
+        # توقيت كل كلمة نسبةً لبداية مقطعها (ميكروثانية): منه يبني CapCut إبراز الكلمات في القوالب
+        starts, ends, words_text, floor = [], [], [], 0
+        for w in cap.get("words") or []:
+            s = min(max(int(round((w["start"] - cap["start"]) * 1_000_000)), floor), duration - 1)
+            e = min(max(int(round((w["end"] - cap["start"]) * 1_000_000)), s + 1), duration)
+            starts.append(s); ends.append(e); words_text.append(w["text"]); floor = e
+        mat["words"] = {"start_time": starts, "end_time": ends, "text": words_text}
+        mat["current_words"] = {"start_time": list(starts), "end_time": list(ends), "text": list(words_text)}
         segments.append(seg)
     return segments
 def _segment_refs(draft: dict) -> set[str]:
@@ -812,11 +841,15 @@ def build_capcut_project(
     elif hook_text_track:                              # لا هوك في هذا الجزء: لا يبقى نصه القديم
         draft["tracks"].remove(hook_text_track)
 
-    # 3c. كابشن التعليق الصوتي في مسار نصي مستقل
+    # 3c. كابشن التعليق الصوتي: مسار ترجمة رسمي واحد (flag=1) لا طبقة نص عادية
     if voices and len(text_tracks) > 2 and text_tracks[2]["segments"]:
-        caption_segs = build_caption_segments(draft, text_tracks[2]["segments"][0], voices)
+        caption_segs = build_caption_segments(draft, text_tracks[2]["segments"][0], voices, lang)
         if caption_segs:
-            draft["tracks"].append(_new_track_like(text_tracks[2], caption_segs))
+            caption_track = _new_track_like(text_tracks[2], caption_segs)
+            caption_track["flag"] = 1
+            caption_track["name"] = "Subtitles"
+            caption_track["is_default_name"] = False
+            draft["tracks"].append(caption_track)
 
     # 4. ضبط طول الصوت الخلفي
     audio_tracks = [t for t in draft["tracks"] if t["type"] == "audio"]
