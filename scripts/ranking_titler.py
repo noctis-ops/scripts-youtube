@@ -550,6 +550,12 @@ def build_caption_segments(draft: dict, base_seg: dict, items: list[dict]) -> li
         mat.update(content=json.dumps(content, ensure_ascii=False), font_size=float(CAPTION_SIZE), alignment=1,
                    fixed_width=-1.0, fixed_height=-1.0,
                    text_color="#" + "".join(f"{round(c * 255):02X}" for c in CAPTION_COLOR))
+        # كابشن رسمي يتعرف عليه CapCut: بدونهما يعامل المقاطع كنصوص عادية فلا تظهر
+        # قوالب Captions لها (نفس إصلاح pyJianYingDraft #148 وcapcut-cli). لا يغيران الشكل.
+        cti = mat.get("caption_template_info") or {}
+        cti.update({"category_id": "", "category_name": "", "effect_id": "", "is_new": False, "resource_id": ""})
+        mat["caption_template_info"] = cti
+        mat["sub_type"] = 1
         seg = _clone_segment(draft, base_seg)
         start = int(cap["start"] * 1_000_000)
         if segments:                                           # تقريب الأزمنة لا يصنع تداخلاً
