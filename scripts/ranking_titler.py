@@ -105,6 +105,7 @@ CAPTION_COLOR = [1.0, 0.7607843279838562, 0.10196078568696976]   # ذهبي ال
 
 # ---- هوية القناة والاحتفاظ (لا مدة إجبارية للفيديو: كل مقطع بطوله الطبيعي) ----
 POST_TITLE_MAX_CHARS = 40        # صيغة العنوان الإنجليزي الموحدة
+MAIN_TITLE_FIT_CHARS = 13        # أطول سطر عنوان داخل الفيديو عند حجم القالب الكامل؛ ما زاد يُصغَّر خطه
 DESC_MAX_CHARS = 125             # الوصف كله قبل الهاشتاقات
 SAFETY_NOTES = {"en": "Safety note: Do not try to copy the moments in this video.",
                 "ar": "تنبيه السلامة: لا تحاول تقليد اللحظات في هذا الفيديو."}
@@ -464,6 +465,16 @@ def update_capcut_rich_text(text_mat: dict, new_text: str, is_main_title: bool =
             base_style = copy.deepcopy(styles[0])
             base_style["range"] = [0, total_len]
             content_obj["styles"] = [base_style]
+    if is_main_title:
+        # ملاءمة العنوان الكامل لعنوان النشر داخل الشاشة: تصغير الخط عند طول السطر
+        _longest = max((len(x) for x in str(content_obj.get("text", "")).split("\n")), default=0)
+        if _longest > MAIN_TITLE_FIT_CHARS:
+            _scale = max(0.55, MAIN_TITLE_FIT_CHARS / _longest)
+            for _s in content_obj.get("styles") or []:
+                if isinstance(_s, dict) and isinstance(_s.get("size"), (int, float)):
+                    _s["size"] = round(float(_s["size"]) * _scale, 2)
+            if isinstance(text_mat.get("font_size"), (int, float)):
+                text_mat["font_size"] = round(float(text_mat["font_size"]) * _scale, 2)
     text_mat["content"] = json.dumps(content_obj, ensure_ascii=False)
 def _new_id() -> str:
     return str(uuid.uuid4()).upper()
@@ -869,9 +880,8 @@ def build_capcut_project(
 
     # 3. تحديث طبقات النصوص (العنوان + الأرقام البرتقالية + أسماء المقاطع)
     text_materials = {m["id"]: m for m in draft["materials"]["texts"]}
-    prefix = "Ranking" if lang == "en" else "ترتيب"
-    topic_text = one_line(part_data["topic_en"] if lang == "en" else part_data["topic_ar"])
-    full_main_title = f"{prefix} {topic_text}"
+    _orange, _white = _main_title_parts(part_data, lang)   # العنوان داخل الفيديو = عنوان النشر كاملاً
+    full_main_title = f"{_orange} {_white}".strip()
     lang_clips = part_data[lang]["clips"]
     if len(text_tracks) >= 1:
         for idx, rank in enumerate(CLIP_NUMBERS):
@@ -961,7 +971,9 @@ def build_capcut_project(
             _win_start, _win_dur = clip_windows[rank]
             if _win_dur < SCORE_CARD_DUR_US:
                 continue
-            _crit = str((_notes.get(str(rank)) or {}).get("criterion") or "").strip()
+            # معيار موحّد للفيديو كله (معيار المركز الأول أولاً)، ثم معيار اللقطة، ثم التصنيف احتياطياً
+            _crit = str((_notes.get("1") or {}).get("criterion") or "").strip() \
+                or str((_notes.get(str(rank)) or {}).get("criterion") or "").strip()
             if not _crit:
                 _crit = re.sub(r"\s+", " ", str(_cats[_i] if _i < len(_cats) else "")).replace("_", " ").strip().title()[:18]
             if not _crit:
@@ -1779,13 +1791,24 @@ def normalize_hashtags(tags: list[str]) -> str:
     return " ".join(ordered[:5])
 def one_line(s: str) -> str:
     return re.sub(r"\s+", " ", str(s)).strip()
+def _main_title_parts(part_data: dict, lang: str) -> tuple[str, str]:
+    """(برتقالي, أبيض) لعنوان الفيديو: يطابق عنوان النشر نفسه بالصفة القوية، لا الموضوع المختصر."""
+    block = part_data.get(lang) if isinstance(part_data.get(lang), dict) else {}
+    post = one_line(block.get("post_title") or "")
+    topic = one_line(part_data.get(f"topic_{lang}") or "")
+    if lang == "en":
+        white = re.sub(r"^Ranking\s+", "", post, flags=re.IGNORECASE).strip() if post else ""
+        return "Ranking", (white or topic)
+    white = re.sub(r"^ترتيب\s+", "", post).strip() if post else ""
+    return "ترتيب", (white or topic)
 def build_titles_txt(part_data: dict) -> str:
     lines: list[str] = []
-    def section(lang: str, lang_name: str, orange: str, topic: str) -> None:
+    def section(lang: str, lang_name: str) -> None:
         b = part_data[lang]
+        _orange, _white = _main_title_parts(part_data, lang)   # نفس عنوان النشر المعروض في الفيديو
         lines.append(f"=== {lang_name} TEMPLATE DATA ===")
-        lines.append(f"Main_Title_Orange: {orange}")
-        lines.append(f"Main_Title_White: {one_line(topic)}")
+        lines.append(f"Main_Title_Orange: {_orange}")
+        lines.append(f"Main_Title_White: {_white}")
         for n in CLIP_NUMBERS:
             lines.append(f"Clip_{n}: {one_line(b['clips'][str(n)])}")
         lines.append(f"=== {lang_name} PUBLISHING (YOUTUBE & TIKTOK) ===")
@@ -1808,8 +1831,8 @@ def build_titles_txt(part_data: dict) -> str:
             _reason = _note.get("ranking_reason", "") if isinstance(_note, dict) else ""
             if _reason or _crit:
                 lines.append(f"Reason_{n}: {_reason} | criterion: {_crit}")
-    section("en", "ENGLISH", "Ranking", part_data["topic_en"])
-    section("ar", "ARABIC", "ترتيب", part_data["topic_ar"])
+    section("en", "ENGLISH")
+    section("ar", "ARABIC")
     cats = [c for c in part_data.get("categories", []) if c]
     if cats:
         lines.append(f"Categories(#5->#1): {', '.join(cats)}")
@@ -2287,8 +2310,9 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
     Hilarious / أضحك، أطرف، سقطات. Craziest, Wildest, Unreal / أغرب، أجنّ، أقوى are only for clips that are truly
     shocking, strange or impressive, never as a generic label for comedy. Cute -> a warm word. Never mislead.
   * The Arabic topic is written independently, not translated.
-- post_title ENGLISH (FIXED channel format, system limits apply): "Ranking Best Of {{Topic}}" or
-  "Ranking Funniest {{Topic}}" - 2-3 true topic words, MAX {POST_TITLE_MAX_CHARS} characters in total.
+- post_title ENGLISH (FIXED channel format, system limits apply): "Ranking Best Of {{Topic}}",
+  "Ranking Funniest {{Topic}}" or "Ranking Craziest {{Topic}}" (the SAME title is shown inside the video,
+  white part = everything after "Ranking") - 2-3 true topic words, MAX {POST_TITLE_MAX_CHARS} characters in total.
   Exactly ONE emoji at the very end (or none), NO hashtags inside, and it must NOT spoil the #1 clip.
   If the same topic already appears in the recent-titles list (section 8), append " (Pt.2)" - or "(Pt.3)"
   if Pt.2 is already there - instead of repeating the identical title.
@@ -2318,17 +2342,25 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
 - ranking_notes (per rank, inside each language block): fill ALL THREE fields for EVERY rank:
   * ranking_reason: ONE short sarcastic sentence saying WHY this clip earned this rank and beats the one shown
     before it (for #5: why it is the perfect opening hook; for #1: why nothing could top it). Analyze why it is
-    funnier, never just describe what is on screen. Feed the voice line from it; never copy it word for word.
+    funnier, never just describe what is on screen. The spoken voice line MUST fuse this reason's verdict
+    (condensed into the spoken line, never pasted wholesale) - the viewer hears the reasoning, not just a quip.
   * transition_line: ranks #5 to #2 ONLY - a suspenseful bridge of 2-4 words that ENDS the spoken line and pulls
     the viewer into the next clip. The voice line of ranks #5-#4-#3-#2 MUST end with its transition_line exactly.
     Rank #2's bridge teases #1 without revealing it. Rank #1: empty string "" (the video loops back to the hook).
-  * criterion: 1-2 words naming the single ranking criterion this clip wins on (e.g. "Chaos" / "فوضى"),
-    shown on the small score card. Vary it between ranks and never repeat a recent criterion (section 8).
-- voice: one spoken narrator line per rank, no emoji, natural when read aloud. It adds to the label
-  (never repeats it), leads into the clip, and for rank 1 builds suspense without spoiling. Same safety rules as the labels.
-  * LENGTH: aim for 7 to {VOICE_MAX_WORDS} words and never exceed the clip's voice_slot (max_words_en / max_words_ar): a real voice reads
-    it and must be silent before the fall. Write the funny line first, then cut the set-up words (what the viewer already sees),
-    never the punchline. If the joke dies when shortened, pick a different, naturally shorter joke. A complete sentence, not a fragment.
+  * criterion: ONE single criterion for the WHOLE part (1-2 words, e.g. "Chaos" / "فوضى") - the SAME word in
+    every rank of this part, in this language, so the five score cards read as one escalating contest toward #1
+    (the score rises under one standard). Pick it from the part's topic, write it identically for ranks 5,4,3,2,1,
+    and never repeat a criterion used by a recent part (section 8).
+- voice: one spoken narrator line per rank, no emoji, natural when read aloud. It CARRIES the ranking_reason:
+  fuse that sarcastic verdict into a complete judged sentence (why this beat the previous rank), ending ranks
+  #5-#2 with the transition_line exactly as written. It adds to the label (never repeats it), leads into the clip,
+  and for rank 1 builds suspense without spoiling. Same safety rules as the labels.
+  * LENGTH: REQUIRED 7 to {VOICE_MAX_WORDS} words per line - count them. A 2-4 word quip FAILS: the spoken line is
+    where the original sarcastic analysis lives (that verdict is what makes the commentary worth hearing).
+    Never exceed the clip's voice_slot (max_words_en / max_words_ar): if the slot allows fewer than 7 words, use
+    EVERY word the slot allows (verdict first, bridge last for #5-#2). A real voice reads it and must be silent
+    before the fall. Write the full verdict first, then cut only set-up words (what the viewer already sees),
+    never the punchline or the reason. A complete sentence, not a fragment.
   * TIMING: voice_slot.speak says when it is heard. "before" -> set the trap, do not reveal the result.
     "after" -> the event has just happened: a dry verdict on it.
   * PUNCTUATION IS THE ACTING DIRECTION (a text-to-speech voice performs it): "!" = burst of energy, "..." = a beat of suspense right
@@ -2516,6 +2548,11 @@ def normalize_extras(block: dict, lang: str, safety_risk: bool = False) -> None:
                                        "transition_line": one_line(_note(n).get("transition_line") or "")[:60],
                                        "criterion": one_line(_note(n).get("criterion") or "")[:24]}
                               for n in CLIP_NUMBERS}
+    _chosen = next((block["ranking_notes"][str(n)]["criterion"] for n in (1, 2, 3, 4, 5)
+                    if block["ranking_notes"][str(n)]["criterion"]), "")
+    if _chosen:   # معيار واحد ثابت للفيديو كله: تصاعد الدرجات تحته نحو المركز الأول
+        for _item in block["ranking_notes"].values():
+            _item["criterion"] = _chosen
     voice = block.get("voice") if isinstance(block.get("voice"), dict) else {}
     block["voice"] = {}
     for n in CLIP_NUMBERS:
@@ -2565,7 +2602,8 @@ def normalize_extras(block: dict, lang: str, safety_risk: bool = False) -> None:
     empty += [f"ranking_reason {n}" for n, v in block["ranking_notes"].items() if not v["ranking_reason"]]
     if empty:
         log(f"    ! [{lang}] حقول ناقصة أو مخالفة تُركت فارغة: {', '.join(empty)}")
-def validate_result(data: dict, num_parts: int, expected_ids: set[str], history: dict | None = None) -> list[str]:
+def validate_result(data: dict, num_parts: int, expected_ids: set[str], history: dict | None = None,
+                    slots: dict | None = None) -> list[str]:
     parts = data.get("parts")
     if not isinstance(parts, list):
         return ["الحقل الرئيسي 'parts' مفقود أو غير صالح"]
@@ -2622,6 +2660,22 @@ def validate_result(data: dict, num_parts: int, expected_ids: set[str], history:
                 dark += sum(raw.count(e) for e in DARK_EMOJIS)
             if dark > 1:
                 errors.append(f"[الجزء {idx} - {lang}] إيموجي 💀/🪦 أكثر من مرة واحدة في الجزء")
+            # ---- طول سطر الصوت: 7-10 كلمات حاملةً لسبب الترتيب وجسره (أو كل ما تسمح به سعة اللقطة) ----
+            _voice = block.get("voice") if isinstance(block.get("voice"), dict) else {}
+            for n in CLIP_NUMBERS:
+                _spoken = one_line(_EMOJI_RE.sub("", str(_voice.get(str(n)) or "")).replace("\ufe0f", ""))
+                _wc = len(re.findall(r"[\w'’-]*\w[\w'’-]*", _spoken))
+                _slot_max = None
+                if slots:
+                    try:
+                        _slot_max = int(slots[idx][lang][str(n)])
+                    except Exception:
+                        _slot_max = None
+                _need = min(7, _slot_max) if _slot_max else 7
+                if _wc < _need:
+                    errors.append(f"[الجزء {idx} - {lang}] سطر الصوت {n} قصير ({_wc} كلمات؛ المطلوب ≥{_need} تحمل سبب الترتيب): {_spoken}")
+                if _wc > VOICE_HARD_MAX_WORDS:
+                    errors.append(f"[الجزء {idx} - {lang}] سطر الصوت {n} طويل ({_wc} كلمات؛ الحد {VOICE_HARD_MAX_WORDS}): {_spoken}")
             if not isinstance(block["hashtags"], list):
                 errors.append(f"[الجزء {idx} - {lang}] hashtags يجب أن تكون قائمة")
                 continue
@@ -2636,8 +2690,8 @@ def validate_result(data: dict, num_parts: int, expected_ids: set[str], history:
             words = title.split()
             if lang == "en":
                 # صيغة القناة الموحدة: Ranking Best Of/Funniest {Topic} (Pt.N) ضمن الحد الأقصى
-                if len(title) > POST_TITLE_MAX_CHARS or not re.match(r"^Ranking (Best Of|Funniest)\b", title):
-                    errors.append(f"[الجزء {idx} - en] post_title بصيغة Ranking Best Of/Funniest ≤{POST_TITLE_MAX_CHARS} حرفاً: {title}")
+                if len(title) > POST_TITLE_MAX_CHARS or not re.match(r"^Ranking (Best Of|Funniest|Craziest)\b", title):
+                    errors.append(f"[الجزء {idx} - en] post_title بصيغة Ranking Best Of/Funniest/Craziest ≤{POST_TITLE_MAX_CHARS} حرفاً: {title}")
                 if "#" in title or _count_emoji(title) > 1 or (_count_emoji(title) and not _EMOJI_END_RE.search(title)):
                     errors.append(f"[الجزء {idx} - en] post_title بلا هاشتاقات وبإيموجي واحد كحد أقصى في النهاية: {title}")
                 opener = re.sub(r"\s*\(Pt\.\d+\)\s*$", "", title).casefold()
@@ -2880,7 +2934,13 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
                 wp["safety_risk"] = _part_safety_risk(wp, ap, analysis["clips_analysis"])
                 wp["clip_scores"] = {str(n): round(clip_quality(analysis["clips_analysis"].get(order[str(n)], {})) / 10, 1)
                                      for n in CLIP_NUMBERS}
-            errors = validate_result(data, num_parts, expected_ids, history)
+            slots = {}
+            for _idx, _ap in enumerate(analysis["parts"], start=1):
+                _order = _ap["ranking_order"]
+                slots[_idx] = {_lang: {str(n): int(voice_slot(
+                    analysis["clips_analysis"].get(_order[str(n)], {}))[f"max_words_{_lang}"])
+                    for n in CLIP_NUMBERS} for _lang in ("en", "ar")}
+            errors = validate_result(data, num_parts, expected_ids, history, slots)
         if not errors:
             for wp in data["parts"]:
                 risk = bool(wp.get("safety_risk"))
@@ -2891,7 +2951,7 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
                 seen_at = [r for r in recent if isinstance(r, dict)
                            and str(r.get("topic_key", "")).casefold() == topic_key]
                 if title and not re.search(r"\(Pt\.\d+\)\s*$", title):
-                    if re.match(r"^Ranking (Best Of|Funniest)\b", title) and seen_at:
+                    if re.match(r"^Ranking (Best Of|Funniest|Craziest)\b", title) and seen_at:
                         _t = f"{title} (Pt.{len(seen_at) + 1})"
                         if len(_t) <= POST_TITLE_MAX_CHARS:
                             wp["en"]["post_title"] = _t
