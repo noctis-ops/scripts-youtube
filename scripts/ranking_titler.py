@@ -32,12 +32,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 
 from export_check import report as report_export
 from preprocess_module import clean_batch, list_mp4s
-from sfx_module import MOMENT_WORDS, normalize_cues, plan_sfx
+from sfx_module import MOMENT_WORDS, find_sfx_dir, index_sfx, normalize_cues, plan_sfx
 from skill_module import load_channel_skill, load_principles
 from voice_module import captions, duck_clip, music_bed, schedule, srt_text, synthesize
 # ---------------------------------------------------------------------------
@@ -100,6 +102,21 @@ VOICE_VOLUME = 1.0               # الملف نفسه مضبوط على ذرو�
 CAPTION_Y = -0.34                # أسفل منتصف الشاشة: القائمة والتعليقات تشغل المنتصف نفسه
 CAPTION_SIZE = 14
 CAPTION_COLOR = [1.0, 0.7607843279838562, 0.10196078568696976]   # ذهبي القالب، ليتميز عن التعليقات البيضاء
+
+# ---- هوية القناة والاحتفاظ (لا مدة إجبارية للفيديو: كل مقطع بطوله الطبيعي) ----
+POST_TITLE_MAX_CHARS = 40        # صيغة العنوان الإنجليزي الموحدة
+DESC_MAX_CHARS = 125             # الوصف كله قبل الهاشتاقات
+SAFETY_NOTES = {"en": "Safety note: Do not try to copy the moments in this video.",
+                "ar": "تنبيه السلامة: لا تحاول تقليد اللحظات في هذا الفيديو."}
+ZOOM_END_SEC = 2.5               # التقريب السلس في أول ثوانٍ من كل لقطة
+ZOOM_TO_SCALE = 1.15             # من 100% إلى 115%
+REPLAY_SRC_US = 800_000          # آخر 0.8 ثانية من اللقطة تُعاد...
+REPLAY_SPEED = 0.75              # ...بسرعة 0.75x مع تقريب على مركز الحركة
+REPLAY_US = int(REPLAY_SRC_US / REPLAY_SPEED)
+SCORE_CARD_OFFSET_US = 2_500_000
+SCORE_CARD_DUR_US = 1_200_000
+SCORE_CARD_X, SCORE_CARD_Y = 0.58, 0.78   # الزاوية العلوية اليمنى
+LOOP_TAIL_US = 500_000           # آخر نصف ثانية: إطارات بداية الهوك لربط الحلقة
 
 GOLD_REPORT_PATH = Path(os.environ.get(
     "GOLD_REPORT_PATH", Path(__file__).resolve().parent / "GOLD_REPORT.json"))
@@ -478,6 +495,17 @@ def _clone_segment(draft: dict, seg: dict) -> dict:
         refs.append(new_ref)
     new_seg["extra_material_refs"] = refs
     return new_seg
+def _zoom_keyframes(seg_dur_us: int, from_scale: float = 1.0, to_scale: float = ZOOM_TO_SCALE,
+                    end_us: int | None = None) -> list[dict]:
+    """مفاتيح تقريب سلس (common_keyframes): من from_scale إلى to_scale خلال أول ZOOM_END_SEC."""
+    def kf(offset: int, value: float) -> dict:
+        return {"id": _new_id(), "curveType": "Smooth", "graphID": "",
+                "left_control": {"x": 0.0, "y": 0.0}, "right_control": {"x": 0.0, "y": 0.0},
+                "time_offset": int(offset), "values": [float(value)]}
+    end = int(ZOOM_END_SEC * 1_000_000) if end_us is None else int(end_us)
+    end = max(1, min(end, int(seg_dur_us)))
+    return [{"id": _new_id(), "keyframe_list": [kf(0, from_scale), kf(end, to_scale)],
+             "material_id": "", "property_type": "UNIFORM_SCALE"}]
 def _new_track_like(base_track: dict, segments: list[dict]) -> dict:
     track = {k: copy.deepcopy(v) for k, v in base_track.items() if k != "segments"}
     track["id"] = _new_id()
@@ -671,13 +699,21 @@ def build_capcut_project(
         hook_dur, hook_w, hook_h = get_video_info(hook_path)  # type: ignore[arg-type]
     lead = (hook_dur + gap_dur) if use_hook else 0     # إزاحة كل شيء بعد الهوك
 
+    events = part_data.get("event_sec") or {}
+    replay_us: dict[int, int] = {}
+    for rank in CLIP_NUMBERS:
+        dur = clip_specs[rank][0]
+        ev = events.get(rank, events.get(str(rank)))
+        near_end = ev is None or ev >= dur / 1e6 - 1.2
+        replay_us[rank] = REPLAY_US if dur > REPLAY_SRC_US + 500_000 and near_end else 0
     clip_windows: dict[int, tuple[int, int]] = {}
     cursor = lead
     for rank in CLIP_NUMBERS:
-        dur = clip_specs[rank][0]
+        dur = clip_specs[rank][0] + replay_us[rank]   # النافذة تشمل الإعادة البطيئة الخاطفة
         clip_windows[rank] = (cursor, dur)
         cursor += dur + gap_dur
-    total_duration = cursor
+    # آخر نصف ثانية (بدل الفاصل الأسود الأخير): إطارات بداية الهوك لربط الحلقة بلا شاشة ختام
+    total_duration = cursor - gap_dur + LOOP_TAIL_US if use_hook else cursor
 
     # 1a. جدولة التعليق الصوتي وخفض صوت المقاطع أثناءه (نسخ بصوت معدّل؛ ملفات الجزء الأصلية لا تُمس)
     voices = schedule((part_data.get("voices") or {}).get(lang) or {},
@@ -714,6 +750,18 @@ def build_capcut_project(
             return None
         old_starts = {rank: seg["target_timerange"]["start"]
                       for rank, seg in zip(CLIP_NUMBERS, video_track["segments"][::2])}
+    # قطع حاد بين كل اللقطات: نزع أي انتقالات بطيئة من مقاطع القالب قبل نسخها
+    _transition_ids = {m["id"] for m in draft["materials"].get("transitions") or [] if isinstance(m, dict)}
+    if _transition_ids and video_track:
+        _stripped = 0
+        for _seg in (template_hook + video_track["segments"]):
+            _refs = _seg.get("extra_material_refs") or []
+            _kept = [r for r in _refs if r not in _transition_ids]
+            if len(_kept) != len(_refs):
+                _seg["extra_material_refs"] = _kept
+                _stripped += 1
+        if _stripped:
+            log(f"    [قطع حاد] أُزيلت الانتقالات البطيئة من {_stripped} مقطعاً في القالب")
     if template_hook:
         hook_end = old_starts[CLIP_NUMBERS[0]]
         hook_text_track = next((t for t in text_tracks[2 + len(CLIP_NUMBERS):] if t["segments"] and all(
@@ -726,6 +774,8 @@ def build_capcut_project(
     if video_track:
         segs = video_track["segments"]
         t_pos = lead
+        new_segs: list[dict] = []
+        first_clip_seg = first_gap_seg = None
         for idx, rank in enumerate(CLIP_NUMBERS):
             clip_seg_idx = idx * 2
             gap_seg_idx = idx * 2 + 1
@@ -735,6 +785,7 @@ def build_capcut_project(
                 seg = segs[clip_seg_idx]
                 seg["source_timerange"] = {"start": 0, "duration": dur}
                 seg["target_timerange"] = {"start": t_pos, "duration": dur}
+                seg["common_keyframes"] = _zoom_keyframes(dur)   # تقريب سلس 100% -> 115% في أول 2.5 ثانية
                 mat = vid_materials.get(seg["material_id"])
                 if mat:
                     mat["path"] = new_vid_path
@@ -742,41 +793,79 @@ def build_capcut_project(
                     mat["duration"] = dur
                     mat["width"] = w
                     mat["height"] = h
+                new_segs.append(seg)
+                if first_clip_seg is None:
+                    first_clip_seg = seg
             t_pos += dur
+            if replay_us.get(rank) and clip_seg_idx < len(segs):
+                # إعادة خاطفة بطيئة لآخر 0.8 ثانية بتقريب على مركز الحركة
+                r_seg = _clone_segment(draft, seg)
+                r_seg["speed"] = REPLAY_SPEED
+                for _ref in r_seg.get("extra_material_refs") or []:
+                    for _sp in draft["materials"].get("speeds") or []:
+                        if _sp.get("id") == _ref:
+                            _sp["speed"] = REPLAY_SPEED
+                r_seg["source_timerange"] = {"start": dur - REPLAY_SRC_US, "duration": REPLAY_SRC_US}
+                r_seg["target_timerange"] = {"start": t_pos, "duration": REPLAY_US}
+                r_seg["common_keyframes"] = _zoom_keyframes(REPLAY_US, 1.15, 1.30, end_us=REPLAY_US)
+                new_segs.append(r_seg)
+                t_pos += REPLAY_US
+            last_rank = idx == len(CLIP_NUMBERS) - 1
             if gap_seg_idx < len(segs):
                 g_seg = segs[gap_seg_idx]
-                g_seg["source_timerange"] = {"start": 0, "duration": gap_dur}
-                g_seg["target_timerange"] = {"start": t_pos, "duration": gap_dur}
-                g_mat = vid_materials.get(g_seg["material_id"])
-                if g_mat and black_gap_path.is_file():
-                    g_mat["path"] = str(black_gap_path.resolve()).replace("\\", "/")
-                    g_mat["duration"] = gap_dur
-                    g_mat["width"] = gap_w
-                    g_mat["height"] = gap_h
-            t_pos += gap_dur
+                g_seg["common_keyframes"] = []
+                if last_rank and use_hook and hook_path is not None:
+                    # ذيل الحلقة: أول نصف ثانية من لقطة الهوك بدل الفاصل الأسود الأخير (لا شاشة ختام)
+                    tail_mat = _clone_material(draft, "videos", g_seg["material_id"])
+                    if tail_mat is not None:
+                        g_seg["material_id"] = tail_mat["id"]
+                        tail_mat.update(path=str(hook_path.resolve()).replace("\\", "/"),
+                                        material_name=hook_path.name, duration=hook_dur,
+                                        width=hook_w, height=hook_h)
+                    g_seg["source_timerange"] = {"start": 0, "duration": LOOP_TAIL_US}
+                    g_seg["target_timerange"] = {"start": t_pos, "duration": LOOP_TAIL_US}
+                    t_pos += LOOP_TAIL_US
+                else:
+                    g_seg["source_timerange"] = {"start": 0, "duration": gap_dur}
+                    g_seg["target_timerange"] = {"start": t_pos, "duration": gap_dur}
+                    g_mat = vid_materials.get(g_seg["material_id"])
+                    if g_mat and black_gap_path.is_file():
+                        g_mat["path"] = str(black_gap_path.resolve()).replace("\\", "/")
+                        g_mat["duration"] = gap_dur
+                        g_mat["width"] = gap_w
+                        g_mat["height"] = gap_h
+                    t_pos += gap_dur
+                new_segs.append(g_seg)
+                if first_gap_seg is None:
+                    first_gap_seg = g_seg
+            else:
+                t_pos += LOOP_TAIL_US if last_rank and use_hook else gap_dur
 
-        # إدراج [Hook][gap] في أول التراك: من هوك القالب نفسه (بانتقالاته)، وإلا فمن المقطع الأول والفاصل
-        if use_hook and len(segs) >= 2:
-            base_hook, base_gap = template_hook or segs[:2]
+        # إدراج [Hook][gap] في أول التراك: من هوك القالب نفسه، وإلا فمن المقطع الأول والفاصل
+        if use_hook and first_clip_seg is not None and first_gap_seg is not None:
+            base_hook, base_gap = template_hook or [first_clip_seg, first_gap_seg]
             hook_mat = _clone_material(draft, "videos", base_hook["material_id"])
-            gap_mat = _clone_material(draft, "videos", segs[1]["material_id"])
+            gap_mat = _clone_material(draft, "videos", first_gap_seg["material_id"])
             if hook_mat:
                 hook_seg = _clone_segment(draft, base_hook)
                 hook_seg["material_id"] = hook_mat["id"]
                 hook_seg["source_timerange"] = {"start": 0, "duration": hook_dur}
                 hook_seg["target_timerange"] = {"start": 0, "duration": hook_dur}
+                hook_seg["common_keyframes"] = _zoom_keyframes(hook_dur)
                 hook_mat.update(path=str(hook_path.resolve()).replace("\\", "/"),  # type: ignore[union-attr]
                                 material_name=hook_path.name,  # type: ignore[union-attr]
                                 duration=hook_dur, width=hook_w, height=hook_h)
                 gap_seg = _clone_segment(draft, base_gap)
+                gap_seg["common_keyframes"] = []
                 if gap_mat:
                     gap_seg["material_id"] = gap_mat["id"]
                 gap_seg["source_timerange"] = {"start": 0, "duration": gap_dur}
                 gap_seg["target_timerange"] = {"start": hook_dur, "duration": gap_dur}
-                segs[0:0] = [hook_seg, gap_seg]
+                new_segs[0:0] = [hook_seg, gap_seg]
                 hook_inserted = True
         elif use_hook:
             log("    ! القالب لا يحتوي segments كافية لإدراج الهوك.")
+        video_track["segments"] = new_segs
 
     # 3. تحديث طبقات النصوص (العنوان + الأرقام البرتقالية + أسماء المقاطع)
     text_materials = {m["id"]: m for m in draft["materials"]["texts"]}
@@ -801,6 +890,16 @@ def build_capcut_project(
                 seg = text_tracks[1]["segments"][idx]
                 start_u, dur_u = clip_windows[rank]
                 seg["target_timerange"] = {"start": start_u, "duration": dur_u}
+    # أثناء الهوك: القائمة الجانبية ظاهرة فارغة تماماً، ثم تمتلئ وتتلوّن مع كل مركز كما في القالب
+    if hook_inserted and len(text_tracks) >= 2 and text_tracks[1]["segments"] and lead > 0:
+        _src = text_tracks[1]["segments"][0]
+        _blank_mat = _clone_material(draft, "texts", _src["material_id"])
+        if _blank_mat is not None:
+            update_capcut_rich_text(_blank_mat, " \n \n \n \n ")
+            _blank_seg = _clone_segment(draft, _src)
+            _blank_seg["material_id"] = _blank_mat["id"]
+            _blank_seg["target_timerange"] = {"start": 0, "duration": lead}
+            text_tracks[1]["segments"].insert(0, _blank_seg)
     for clip_idx, rank in enumerate(CLIP_NUMBERS):
         track_idx = clip_idx + 2
         if track_idx >= len(text_tracks):
@@ -851,6 +950,47 @@ def build_capcut_project(
             caption_track["is_default_name"] = False
             draft["tracks"].append(caption_track)
 
+    # 3d. بطاقة التقييم: معيار اللقطة ودرجتها عند منتصف كل مقطع (زاوية الشاشة)
+    score_starts: list[int] = []
+    _scores = part_data.get("clip_scores") or {}
+    if _scores and len(text_tracks) > 2 and text_tracks[2]["segments"]:
+        _notes = part_data[lang].get("ranking_notes") or {}
+        _cats = part_data.get("categories") or []
+        _card_segs = []
+        for _i, rank in enumerate(CLIP_NUMBERS):
+            _win_start, _win_dur = clip_windows[rank]
+            if _win_dur < SCORE_CARD_DUR_US:
+                continue
+            _crit = str((_notes.get(str(rank)) or {}).get("criterion") or "").strip()
+            if not _crit:
+                _crit = re.sub(r"\s+", " ", str(_cats[_i] if _i < len(_cats) else "")).replace("_", " ").strip().title()[:18]
+            if not _crit:
+                _crit = "Score"
+            try:
+                _score_txt = f"{float(_scores.get(str(rank), _scores.get(rank, 0))):g}/10"
+            except (TypeError, ValueError):
+                continue
+            _cmat = _clone_material(draft, "texts", text_tracks[2]["segments"][0]["material_id"])
+            if _cmat is None:
+                break
+            update_capcut_rich_text(_cmat, f"{_crit}: {_score_txt}")
+            _content = json.loads(_cmat["content"])
+            for _style in _content.get("styles", []):
+                _style["size"] = 8.5
+            _cmat.update(content=json.dumps(_content, ensure_ascii=False), font_size=8.5, alignment=1,
+                         fixed_width=-1.0, fixed_height=-1.0, sub_type=0)
+            _cseg = _clone_segment(draft, text_tracks[2]["segments"][0])
+            _at = _win_start + min(SCORE_CARD_OFFSET_US, _win_dur - SCORE_CARD_DUR_US)
+            _cseg.update(material_id=_cmat["id"],
+                         target_timerange={"start": _at, "duration": SCORE_CARD_DUR_US})
+            _cseg.setdefault("clip", {})["transform"] = {"x": SCORE_CARD_X, "y": SCORE_CARD_Y}
+            _card_segs.append(_cseg)
+            score_starts.append(_at)
+        if _card_segs:
+            _card_track = _new_track_like(text_tracks[2], _card_segs)
+            _card_track["flag"] = 0
+            draft["tracks"].append(_card_track)
+
     # 4. ضبط طول الصوت الخلفي
     audio_tracks = [t for t in draft["tracks"] if t["type"] == "audio"]
     audio_track = audio_tracks[0] if audio_tracks else None
@@ -886,21 +1026,39 @@ def build_capcut_project(
             a_cursor += chunk
         audio_track["segments"] = new_audio_segs
 
-        # 4b. whoosh عند الثانية 0 على مسار صوت مستقل
-        if hook_inserted and whoosh_path and whoosh_path.is_file():
+        # 4b. whoosh عند كل قطع: عند الثانية 0 (الهوك) وعند بداية كل مركز، على مسار صوت مستقل
+        if whoosh_path and whoosh_path.is_file():
             whoosh_full = get_media_duration_us(whoosh_path)
-            w_dur = min(whoosh_full, hook_dur)
-            w_mat = _clone_material(draft, "audios", first_audio["material_id"])
-            if w_dur > 0 and w_mat:
-                w_mat.update(path=str(whoosh_path.resolve()).replace("\\", "/"),
-                             name=whoosh_path.name, duration=whoosh_full)
-                w_seg = _clone_segment(draft, first_audio)
-                w_seg["material_id"] = w_mat["id"]
-                w_seg["source_timerange"] = {"start": 0, "duration": w_dur}
-                w_seg["target_timerange"] = {"start": 0, "duration": w_dur}
-                draft["tracks"].append(_new_track_like(audio_track, [w_seg]))
+            w_vol = float(first_audio.get("volume", 1.0) or 1.0)
+            w_starts = ([0] if hook_inserted else []) + [clip_windows[r][0] for r in CLIP_NUMBERS]
+            w_segs = []
+            for _at in w_starts:
+                _seg = _sound_segment(draft, first_audio, whoosh_path, whoosh_path.name,
+                                      whoosh_full, 0, _at, min(whoosh_full, 600_000), w_vol)
+                if _seg is not None:
+                    w_segs.append(_seg)
+            if w_segs:
+                draft["tracks"].append(_new_track_like(audio_track, w_segs))
         elif hook_inserted:
             log(f"    ! {WHOOSH_FILENAME} غير موجود في _Templates؛ الهوك بدون whoosh.")
+
+        # 4b2. صوت خفيف (pop) مع بطاقة التقييم إن وُجد في _SFX
+        if score_starts:
+            _pop = None
+            _sfx_dir = find_sfx_dir(part_folder.parent.parent)
+            if _sfx_dir is not None:
+                _pop = next((e["path"] for e in index_sfx(_sfx_dir)
+                             if "pop" in str(e.get("label", "")).casefold()), None)
+            if _pop is not None:
+                _pop_full = get_media_duration_us(_pop)
+                _pop_segs = []
+                for _at in score_starts:
+                    _seg = _sound_segment(draft, first_audio, _pop, _pop.name, _pop_full, 0, _at,
+                                          min(_pop_full, 400_000), 0.5)
+                    if _seg is not None:
+                        _pop_segs.append(_seg)
+                if _pop_segs:
+                    draft["tracks"].append(_new_track_like(audio_track, _pop_segs))
 
         # 4c. مؤثرات _SFX على مسار صوت مستقل
         sfx_segs = build_sfx_segments(draft, first_audio, part_data.get("sfx_plan") or [], clip_windows, gap_dur,
@@ -1613,9 +1771,12 @@ def normalize_hashtags(tags: list[str]) -> str:
         t = t.strip().replace(" ", "_")
         if not t.startswith("#"):
             t = "#" + t
-        if t not in cleaned and len(t) > 1:
+        if t.casefold() not in [c.casefold() for c in cleaned] and len(t) > 1:
             cleaned.append(t)
-    return " ".join(cleaned[:5])
+    ordered = ["#ranking", "#shorts"] + [t for t in cleaned if t.casefold() not in ("#ranking", "#shorts")]
+    if len(ordered) < 3:
+        ordered.append("#funny")
+    return " ".join(ordered[:5])
 def one_line(s: str) -> str:
     return re.sub(r"\s+", " ", str(s)).strip()
 def build_titles_txt(part_data: dict) -> str:
@@ -1629,15 +1790,24 @@ def build_titles_txt(part_data: dict) -> str:
             lines.append(f"Clip_{n}: {one_line(b['clips'][str(n)])}")
         lines.append(f"=== {lang_name} PUBLISHING (YOUTUBE & TIKTOK) ===")
         tags = normalize_hashtags(b["hashtags"])
-        question = one_line(b["post_description"])[:140]
-        lines.append(f"Post_Title: {one_line(b['post_title'])}")
-        lines.append(f"Post_Description: {question} {tags}")   # السؤال أولاً ثم أفضل 5 هاشتاقات
+        title = one_line(b["post_title"])
+        if lang == "en" and len(title) > POST_TITLE_MAX_CHARS:
+            title = title[:POST_TITLE_MAX_CHARS].rsplit(" ", 1)[0]
+        question = one_line(b["post_description"])[:DESC_MAX_CHARS]
+        lines.append(f"Post_Title: {title}")
+        lines.append(f"Post_Description: {question} {tags}")   # الوصف (≤125 حرفاً incl. تنبيه السلامة) ثم الهاشتاقات
         lines.append(f"Post_Hashtags: {tags}")
         lines.append(f"Post_Keywords: {', '.join(b.get('keywords') or [])}")
         lines.append(f"=== {lang_name} VOICE SCRIPT ===")
         lines.append(f"Hook_Line: {b.get('hook_line') or HOOK_TEXT[lang]}")
         for n in CLIP_NUMBERS:
             lines.append(f"Voice_{n}: {(b.get('voice') or {}).get(str(n), '')}")
+        for n in CLIP_NUMBERS:
+            _note = (b.get("ranking_notes") or {}).get(str(n), {})
+            _crit = _note.get("criterion", "") if isinstance(_note, dict) else ""
+            _reason = _note.get("ranking_reason", "") if isinstance(_note, dict) else ""
+            if _reason or _crit:
+                lines.append(f"Reason_{n}: {_reason} | criterion: {_crit}")
     section("en", "ENGLISH", "Ranking", part_data["topic_en"])
     section("ar", "ARABIC", "ترتيب", part_data["topic_ar"])
     cats = [c for c in part_data.get("categories", []) if c]
@@ -2015,10 +2185,13 @@ Return exactly {num_parts} part(s), using each provided Clip ID exactly once.
 # ---------------------------------------------------------------------------
 # المرحلة 2: موجه كاتب النصوص (مع معادلات GOLD REPORT)
 # ---------------------------------------------------------------------------
-def build_writer_prompt(num_parts: int, history: dict) -> str:
+def build_writer_prompt(num_parts: int, history: dict, recent: list | None = None) -> str:
     mechanics = "\n".join(f"  - {m}" for m in random.sample(MECHANICS, len(MECHANICS)))
     recent_en = ", ".join(history.get("en", [])[-HISTORY_LIMIT:]) or "none"
     recent_ar = ", ".join(history.get("ar", [])[-HISTORY_LIMIT:]) or "none"
+    recent_block = "\n".join(
+        f'  - "{r.get("post_title_en", "")}" | topic: {r.get("topic_en", "")} | criterion: {r.get("criterion", "")}'
+        for r in (recent or []) if isinstance(r, dict)) or "  (none)"
     cliches_en = ", ".join(CLICHES_EN)
     cliches_ar = ", ".join(CLICHES_AR)
     gold = load_gold_titles(15)
@@ -2027,7 +2200,10 @@ def build_writer_prompt(num_parts: int, history: dict) -> str:
     cat_hints = "\n".join(f"  {k}: {v}" for k, v in CATEGORY_HASHTAG_HINTS.items())
     principles = load_principles(log) or "(not available)"
     channel_skill = load_channel_skill(log) or "(not available)"
-    return f"""You are the Head Writer of a global multi-niche "Ranking" Shorts/TikTok channel.
+    return f"""You are the Head Writer of "Crown Chaos", a channel specialized EXCLUSIVELY in fast comedy rankings
+("Ranking Funniest..." Shorts): funny moments of every kind - kids, animals, sports, fails and everyday chaos.
+Every topic, title, criterion and line you write must fit that single identity; never frame a part as
+horror, news, drama or a general compilation. The algorithm must always know this is THE comedy-ranking channel.
 You write the on-screen micro-titles and the packaging copy for {num_parts} compilation part(s).
 Your writing is the channel's COMPETITIVE EDGE: many channels post the same clips, but the viewer shares the one with the smarter line.
 (It is also what makes each video clearly transformative original work rather than a plain re-upload.)
@@ -2037,6 +2213,10 @@ INPUT: for each part, five ranked clips (#5 shown first -> #1 shown last) with f
 - #5 = OPENING HOOK: the label must grab attention in the first second and make people stay.
 - #4, #3, #2 = building momentum: each label should feel a notch stronger than the previous one.
 - #1 = CLIMAX: the label must build curiosity and NEVER spoil the payoff. Intriguing, not explanatory.
+- RETENTION HOOK (first 1.5s): the side list is shown EMPTY over the teaser and fills rank by rank, so your
+  #5 label and the hook_line carry the opening seconds alone - instantly readable, zero explanation.
+- LOOP ENDING: the video loops straight back into the hook teaser. Never write any subscribe/LIKE/CTA or
+  end-screen line anywhere (voice lines, hook_line, descriptions). The last frame must flow into the first.
 ## 1. CLIP LABELS = MICRO-TITLES
 Format: MAX {MAX_LABEL_WORDS} words + one space + ONE emoji at the end (the emoji is mandatory).
 The viewer already SEES the action, so the label must ADD something. Apply three tests to every label:
@@ -2107,7 +2287,12 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
     Hilarious / أضحك، أطرف، سقطات. Craziest, Wildest, Unreal / أغرب، أجنّ، أقوى are only for clips that are truly
     shocking, strange or impressive, never as a generic label for comedy. Cute -> a warm word. Never mislead.
   * The Arabic topic is written independently, not translated.
-- post_title: a standalone viral Shorts title. Do NOT prefix it with "Ranking"/"ترتيب" and do NOT add "Part N".
+- post_title ENGLISH (FIXED channel format, system limits apply): "Ranking Best Of {{Topic}}" or
+  "Ranking Funniest {{Topic}}" - 2-3 true topic words, MAX {POST_TITLE_MAX_CHARS} characters in total.
+  Exactly ONE emoji at the very end (or none), NO hashtags inside, and it must NOT spoil the #1 clip.
+  If the same topic already appears in the recent-titles list (section 8), append " (Pt.2)" - or "(Pt.3)"
+  if Pt.2 is already there - instead of repeating the identical title.
+- post_title ARABIC: a standalone viral Shorts title. Do NOT prefix it with "ترتيب" and do NOT add "Part N".
   Use ONE of these styles (vary across parts):
     PUNCHLINE_CAPTION = a witty caption/one-liner as if narrating the clips;
     THE_QUESTION = a curious or relatable question;
@@ -2115,16 +2300,30 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
   Length: 7-9 words on average (hard limits 5-11), EXACTLY ONE emoji at the very end, NO hashtags inside the title,
   NO rigid template repeated between parts (change the opening words every time).
   Must be true to the clips and must NOT spoil the #1 clip.
-- post_description: MAX 140 characters: ONE provocative, debatable question about the RANKING itself
-  (e.g. is #1 really the best? which one should be higher?). Question only: the system appends the hashtags.
-  No hashtags here. Vary the angle between parts.
-- hashtags: EXACTLY 5. The first must be "#shorts" (both languages), then 4 tags matching the dominant categories of the part's clips.
+- post_description: MAX {DESC_MAX_CHARS} characters TOTAL (system-enforced): name the topic in a few words plus
+  ONE interactive question viewers can argue with (is #1 really the best? which rank should be higher?).
+  No hashtags here (system appends them). Vary the angle between parts.
+  SAFETY: also set the part-level "safety_risk" flag (see OUTPUT): true if ANY clip shows danger, a fall,
+  water (pool/sea/rain play) or vehicles (cars, bikes, skateboards...) - even playful ones; false only when
+  every clip is completely safe. When it is true, keep THIS description very short (about 60 characters):
+  the system appends the fixed safety note after it. Never write that note (or "No one was harmed") yourself.
+- hashtags: 3 to 5 ONLY, ALWAYS including "#ranking" and "#shorts" (put those two first), plus up to 3 tags
+  matching the dominant categories of the part's clips. Never more than 5, never "#shorts" alone.
   Category hints:
 {cat_hints}
 - keywords: 10 to 15 YouTube search keywords in that language, no "#", most specific first. Mix what a viewer would type
   for THESE clips with the relevant search phrases from section 6.7. Skip any phrase that does not match the clips.
 - hook_line: 2 to {HOOK_LINE_MAX_WORDS} words + one emoji, shown over the 2-second teaser cut from clip #1 while the system adds
   a 3-2-1 countdown. Techniques: Reaction Before Action + Countdown Tension. It must not reveal what happens and has no digits.
+- ranking_notes (per rank, inside each language block): fill ALL THREE fields for EVERY rank:
+  * ranking_reason: ONE short sarcastic sentence saying WHY this clip earned this rank and beats the one shown
+    before it (for #5: why it is the perfect opening hook; for #1: why nothing could top it). Analyze why it is
+    funnier, never just describe what is on screen. Feed the voice line from it; never copy it word for word.
+  * transition_line: ranks #5 to #2 ONLY - a suspenseful bridge of 2-4 words that ENDS the spoken line and pulls
+    the viewer into the next clip. The voice line of ranks #5-#4-#3-#2 MUST end with its transition_line exactly.
+    Rank #2's bridge teases #1 without revealing it. Rank #1: empty string "" (the video loops back to the hook).
+  * criterion: 1-2 words naming the single ranking criterion this clip wins on (e.g. "Chaos" / "فوضى"),
+    shown on the small score card. Vary it between ranks and never repeat a recent criterion (section 8).
 - voice: one spoken narrator line per rank, no emoji, natural when read aloud. It adds to the label
   (never repeats it), leads into the clip, and for rank 1 builds suspense without spoiling. Same safety rules as the labels.
   * LENGTH: aim for 7 to {VOICE_MAX_WORDS} words and never exceed the clip's voice_slot (max_words_en / max_words_ar): a real voice reads
@@ -2139,6 +2338,9 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
 ## 8. ANTI-REPETITION
 - Never use these cliches or close paraphrases. EN: {cliches_en} | AR: {cliches_ar}
 - Never reuse a label inside this batch (either language).
+- Recent published titles + winning criteria (last 10): do NOT repeat the same hook formula, title shape or
+  criterion. If today's topic repeats one of these, number the English title "(Pt.2)" / "(Pt.3)":
+{recent_block}
 - Recent labels already published (do NOT reuse or paraphrase):
   EN: {recent_en}
   AR: {recent_ar}
@@ -2157,16 +2359,27 @@ OUTPUT: valid JSON only (no markdown), exactly this structure:
       }},
       "topic_en": "string",
       "topic_ar": "string",
+      "safety_risk": false,
       "en": {{"clips": {{"5": "", "4": "", "3": "", "2": "", "1": ""}},
+             "ranking_notes": {{"5": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "4": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "3": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "2": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "1": {{"ranking_reason": "", "transition_line": "", "criterion": ""}}}},
              "hook_line": "", "voice": {{"5": "", "4": "", "3": "", "2": "", "1": ""}},
-             "post_title": "", "post_description": "", "hashtags": ["#shorts"], "keywords": [""]}},
+             "post_title": "", "post_description": "", "hashtags": ["#ranking", "#shorts"], "keywords": [""]}},
       "ar": {{"clips": {{"5": "", "4": "", "3": "", "2": "", "1": ""}},
+             "ranking_notes": {{"5": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "4": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "3": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "2": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
+                                "1": {{"ranking_reason": "", "transition_line": "", "criterion": ""}}}},
              "hook_line": "", "voice": {{"5": "", "4": "", "3": "", "2": "", "1": ""}},
-             "post_title": "", "post_description": "", "hashtags": ["#shorts"], "keywords": [""]}}
+             "post_title": "", "post_description": "", "hashtags": ["#ranking", "#shorts"], "keywords": [""]}}
     }}
   ]
 }}
-In "writing_notes", fill the FULL object (all keys, 3 candidates per language) for EACH of the ranks 5, 4, 3, 2, 1. Never output placeholder text such as "same structure as rank 5".
+In "writing_notes", fill the FULL object (all keys, 3 candidates per language) for EACH of the ranks 5, 4, 3, 2, 1. Never output placeholder text such as "same structure as rank 5". The same applies to every "ranking_notes" rank object (all three fields, no placeholders).
 Return exactly {num_parts} part(s), in order.
 """
 # ---------------------------------------------------------------------------
@@ -2280,19 +2493,63 @@ def voice_slot(info: dict) -> dict:
     limits = {f"max_words_{lang}": min(VOICE_MAX_WORDS, max(3, int(room * rate)))
               for lang, rate in VOICE_WORDS_PER_SEC.items()}
     return {"speak": speak, **limits}
-def normalize_extras(block: dict, lang: str) -> None:
-    """ينظّف keywords و hook_line و voice في مكانها؛ أي قيمة غير صالحة تُحذف بدل إفشال مرحلة الكتابة."""
+def _clamp_description(text: str, limit: int) -> str:
+    """يقص الوصف عند حد الكلمات ويضمن علامة استفهام في النهاية."""
+    text = one_line(text)
+    if len(text) > limit:
+        text = text[:max(limit, 0)].rsplit(" ", 1)[0].rstrip(" ,،;:")
+    if text and not text.endswith(("?", "؟")):
+        text += "؟" if any("؀" <= ch <= "ۿ" for ch in text) else "?"
+    return text
+def normalize_extras(block: dict, lang: str, safety_risk: bool = False) -> None:
+    """ينظّف keywords و hook_line و voice في مكانها؛ أي قيمة غير صالحة تُحذف بدل إفشال مرحلة الكتابة.
+    يلحق جسر الانتقال بنهاية سطر الصوت (#5-#2) إن اتسع، ويفرض الهاشتاقات والوصف وتنبيه السلامة."""
     line = one_line(block.get("hook_line") or "")
     text = split_label(line)[0]
     ok = text and len(text.split()) <= HOOK_LINE_MAX_WORDS and not _blocked_word(line, lang)
     block["hook_line"] = line if ok and not re.search(r"\d", text) else ""
+    def _note(n: int) -> dict:
+        notes = block.get("ranking_notes") if isinstance(block.get("ranking_notes"), dict) else {}
+        item = notes.get(str(n)) if isinstance(notes, dict) else None
+        return item if isinstance(item, dict) else {}
+    block["ranking_notes"] = {str(n): {"ranking_reason": one_line(_note(n).get("ranking_reason") or "")[:220],
+                                       "transition_line": one_line(_note(n).get("transition_line") or "")[:60],
+                                       "criterion": one_line(_note(n).get("criterion") or "")[:24]}
+                              for n in CLIP_NUMBERS}
     voice = block.get("voice") if isinstance(block.get("voice"), dict) else {}
     block["voice"] = {}
     for n in CLIP_NUMBERS:
         spoken = one_line(_EMOJI_RE.sub("", str(voice.get(str(n)) or "")).replace("\ufe0f", ""))
+        if spoken and n in (5, 4, 3, 2):
+            bridge = one_line(_EMOJI_RE.sub("", str(_note(n).get("transition_line") or "")).replace("\ufe0f", ""))
+            if bridge and not _blocked_word(bridge, lang):
+                endswith = spoken.rstrip().rstrip(".!?؟…").casefold().endswith(bridge.rstrip(".!?؟…").casefold())
+                if not endswith:
+                    spoken = f"{spoken.rstrip()} {bridge}"
         if _blocked_word(spoken, lang) or len(re.findall(r"[\w'’-]*\w[\w'’-]*", spoken)) > VOICE_HARD_MAX_WORDS:
             spoken = ""
         block["voice"][str(n)] = spoken
+    tags: list[str] = []
+    for t in block.get("hashtags") if isinstance(block.get("hashtags"), list) else []:
+        t = one_line(str(t)).replace(" ", "_")
+        if t and not t.startswith("#"):
+            t = "#" + t
+        if len(t) > 1 and t.casefold() not in [x.casefold() for x in tags]:
+            tags.append(t)
+    block["hashtags"] = (["#ranking", "#shorts"]
+                         + [t for t in tags if t.casefold() not in ("#ranking", "#shorts")])[:5]
+    if len(block["hashtags"]) < 3:
+        block["hashtags"].append("#funny")
+    note = SAFETY_NOTES.get(lang, "") if safety_risk else ""
+    block["post_description"] = _clamp_description(block.get("post_description") or "",
+                                                   DESC_MAX_CHARS - (len(note) + 1 if note else 0))
+    if note:
+        block["post_description"] = f"{block['post_description']} {note}".strip()
+    if lang == "en":
+        _title = one_line(block.get("post_title") or "")
+        if len(_title) > POST_TITLE_MAX_CHARS:
+            _title = _title[:POST_TITLE_MAX_CHARS].rsplit(" ", 1)[0]
+        block["post_title"] = _title
     keywords: list[str] = []
     used = 0
     raw = block.get("keywords")
@@ -2305,6 +2562,7 @@ def normalize_extras(block: dict, lang: str) -> None:
     block["keywords"] = keywords[:15]
     empty = [k for k in ("hook_line", "keywords") if not block[k]]
     empty += [f"voice {n}" for n, v in block["voice"].items() if not v]
+    empty += [f"ranking_reason {n}" for n, v in block["ranking_notes"].items() if not v["ranking_reason"]]
     if empty:
         log(f"    ! [{lang}] حقول ناقصة أو مخالفة تُركت فارغة: {', '.join(empty)}")
 def validate_result(data: dict, num_parts: int, expected_ids: set[str], history: dict | None = None) -> list[str]:
@@ -2368,28 +2626,37 @@ def validate_result(data: dict, num_parts: int, expected_ids: set[str], history:
                 errors.append(f"[الجزء {idx} - {lang}] hashtags يجب أن تكون قائمة")
                 continue
             tags = [t for t in block["hashtags"] if isinstance(t, str) and t.strip()]
-            if len(tags) != 5:
-                errors.append(f"[الجزء {idx} - {lang}] الهاشتاقات يجب أن تكون 5 بالضبط (الحالي {len(tags)})")
-            if not tags or tags[0].strip().casefold() != "#shorts":
-                errors.append(f"[الجزء {idx} - {lang}] أول هاشتاق يجب أن يكون #shorts")
-            # ---- عنوان النشر (معادلات GOLD REPORT) ----
+            if not 3 <= len(tags) <= 5:
+                errors.append(f"[الجزء {idx} - {lang}] الهاشتاقات يجب أن تكون 3-5 (الحالي {len(tags)})")
+            _tagset = {t.strip().casefold() for t in tags}
+            if "#ranking" not in _tagset or "#shorts" not in _tagset:
+                errors.append(f"[الجزء {idx} - {lang}] الهاشتاقات يجب أن تتضمن #ranking و#shorts دائماً")
+            # ---- عنوان النشر ----
             title = one_line(block["post_title"])
             words = title.split()
-            if not 5 <= len(words) <= 11:
-                errors.append(f"[الجزء {idx} - {lang}] post_title يجب أن يكون 5-11 كلمة (المستهدف 7-9): {title}")
-            if _count_emoji(title) != 1 or not _EMOJI_END_RE.search(title):
-                errors.append(f"[الجزء {idx} - {lang}] post_title يجب أن يحوي إيموجي واحداً بالضبط في النهاية: {title}")
-            if ("#" in title or re.match(r"^(ranking|ترتيب)\b", title, re.IGNORECASE)
-                    or re.search(r"\((part|الجزء)\s*\d+\)", title, re.IGNORECASE)):
-                errors.append(f"[الجزء {idx} - {lang}] post_title بلا هاشتاق/بادئة Ranking/(Part N): {title}")
-            opener = " ".join(w.casefold() for w in words[:2])
+            if lang == "en":
+                # صيغة القناة الموحدة: Ranking Best Of/Funniest {Topic} (Pt.N) ضمن الحد الأقصى
+                if len(title) > POST_TITLE_MAX_CHARS or not re.match(r"^Ranking (Best Of|Funniest)\b", title):
+                    errors.append(f"[الجزء {idx} - en] post_title بصيغة Ranking Best Of/Funniest ≤{POST_TITLE_MAX_CHARS} حرفاً: {title}")
+                if "#" in title or _count_emoji(title) > 1 or (_count_emoji(title) and not _EMOJI_END_RE.search(title)):
+                    errors.append(f"[الجزء {idx} - en] post_title بلا هاشتاقات وبإيموجي واحد كحد أقصى في النهاية: {title}")
+                opener = re.sub(r"\s*\(Pt\.\d+\)\s*$", "", title).casefold()
+            else:
+                if not 5 <= len(words) <= 11:
+                    errors.append(f"[الجزء {idx} - {lang}] post_title يجب أن يكون 5-11 كلمة (المستهدف 7-9): {title}")
+                if _count_emoji(title) != 1 or not _EMOJI_END_RE.search(title):
+                    errors.append(f"[الجزء {idx} - {lang}] post_title يجب أن يحوي إيموجي واحداً بالضبط في النهاية: {title}")
+                if ("#" in title or re.match(r"^(ranking|ترتيب)\b", title, re.IGNORECASE)
+                        or re.search(r"\((part|الجزء)\s*\d+\)", title, re.IGNORECASE)):
+                    errors.append(f"[الجزء {idx} - {lang}] post_title بلا هاشتاق/بادئة Ranking/(Part N): {title}")
+                opener = " ".join(w.casefold() for w in words[:2])
             if opener in openers[lang]:
-                errors.append(f"[الجزء {idx} - {lang}] بداية post_title مكررة بين الأجزاء: {opener}")
+                errors.append(f"[الجزء {idx} - {lang}] عنوان/بداية post_title مكررة بين الأجزاء: {opener}")
             openers[lang].add(opener)
-            # ---- الوصف: سؤال تفاعلي ≤ 140 حرفاً ----
+            # ---- الوصف: سؤال تفاعلي ضمن الحد (قبل تنبيه السلامة الذي يضيفه النظام) ----
             desc = one_line(block["post_description"])
-            if len(desc) > 140 or len(desc) < 15 or not re.search(r"[?؟]", desc) or "#" in desc:
-                errors.append(f"[الجزء {idx} - {lang}] post_description: سؤال واحد ≤140 حرفاً بلا هاشتاقات (الحالي {len(desc)})")
+            if len(desc) > DESC_MAX_CHARS or len(desc) < 15 or not re.search(r"[?؟]", desc) or "#" in desc:
+                errors.append(f"[الجزء {idx} - {lang}] post_description: سؤال واحد ≤{DESC_MAX_CHARS} حرفاً بلا هاشتاقات (الحالي {len(desc)})")
             meta = " ".join([title, desc, *map(str, block["hashtags"])])
             bad = _blocked_word(meta, lang)
             if bad:
@@ -2438,6 +2705,45 @@ def generate_json_with_fallback(client, models, contents, make_config, stage: st
             last = exc
             log(f"    ! تعذّر {model}: {str(exc)[:120]} -> الانتقال للنموذج التالي")
     raise RuntimeError(f"فشلت كل نماذج مرحلة {stage}: {last}")
+OPENROUTER_MODEL = "google/gemma-4-31b-it:free"
+def _openrouter_json(system: str, contents: list, stage: str = "كتابة النصوص") -> dict | None:
+    """بديل كتابة أخير عبر OpenRouter/Gemma؛ يرجع None إن لم يُضبط OPENROUTER_API_KEY."""
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        return None
+    model = (os.environ.get("OPENROUTER_MODEL") or OPENROUTER_MODEL).strip()
+    payload = {"model": model, "temperature": 1.0, "response_format": {"type": "json_object"},
+               "messages": [{"role": "system", "content": system},
+                            {"role": "user", "content": "\n\n".join(str(c) for c in contents)}]}
+    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
+                                 data=json.dumps(payload).encode("utf-8"),
+                                 headers={"Authorization": f"Bearer {key}",
+                                          "Content-Type": "application/json"})
+    log(f"    [{stage}] OpenRouter: {model}")
+    with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: S310 - عنوان ثابت موثوق
+        data = json.loads(resp.read().decode("utf-8"))
+    text = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    if not text:
+        raise ValueError("رد فارغ من OpenRouter")
+    return parse_json(text)
+def _writer_generate(client, types, system: str, contents: list, extra: list) -> dict:
+    """Gemini أولاً بكل نماذجه؛ وعند نفاد الحصة يأتي Gemma عبر OpenRouter في النهاية فقط."""
+    try:
+        return generate_json_with_fallback(
+            client, get_writer_models(), contents + extra,
+            lambda m: types.GenerateContentConfig(
+                system_instruction=system, response_mime_type="application/json",
+                temperature=_temp_for(m, 1.0)),          # بدون seed عن قصد
+            "كتابة النصوص")
+    except Exception as exc:  # noqa: BLE001
+        log(f"    ! فشلت كل نماذج Gemini للكتابة: {str(exc)[:120]} -> OpenRouter/Gemma كبديل أخير")
+        try:
+            data = _openrouter_json(system, contents + extra)
+        except Exception:  # noqa: BLE001
+            data = None
+        if data is None:
+            raise
+        return data
 def _clip_label(vid_id: str, meta: dict) -> str:
     dur = meta.get("duration_sec")
     head = f"Clip ID: {vid_id} | duration={dur:.1f}s | " if dur else f"Clip ID: {vid_id} | "
@@ -2548,18 +2854,14 @@ def _writer_input(analysis: dict) -> str:
 def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
     expected_ids = {cid for p in analysis["parts"] for cid in p["ranking_order"].values()}
     history = load_label_history()
-    system = build_writer_prompt(num_parts, history)
+    recent = load_recent_scripts()
+    system = build_writer_prompt(num_parts, history, recent)
     contents = [_writer_input(analysis), "Write the JSON now, exactly as specified."]
     models = get_writer_models()
     feedback = ""
     for attempt in range(1, GENERATION_ATTEMPTS + 1):
         extra = [f"Fix these problems from your previous answer: {feedback}"] if feedback else []
-        data = generate_json_with_fallback(
-            client, models, contents + extra,
-            lambda m: types.GenerateContentConfig(
-                system_instruction=system, response_mime_type="application/json",
-                temperature=_temp_for(m, 1.0)),          # بدون seed عن قصد
-            "كتابة النصوص")
+        data = _writer_generate(client, types, system, contents, extra)
         wparts = data.get("parts")
         if not isinstance(wparts, list) or len(wparts) != num_parts or not all(isinstance(p, dict) for p in wparts):
             errors = [f"عدد الأجزاء يجب أن يكون {num_parts} وبنية كل جزء كائن JSON"]
@@ -2575,11 +2877,24 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
                                    for n in CLIP_NUMBERS}
                 wp["categories"] = [analysis["clips_analysis"].get(order[str(n)], {}).get("category")
                                     for n in CLIP_NUMBERS]
+                wp["safety_risk"] = _part_safety_risk(wp, ap, analysis["clips_analysis"])
+                wp["clip_scores"] = {str(n): round(clip_quality(analysis["clips_analysis"].get(order[str(n)], {})) / 10, 1)
+                                     for n in CLIP_NUMBERS}
             errors = validate_result(data, num_parts, expected_ids, history)
         if not errors:
             for wp in data["parts"]:
+                risk = bool(wp.get("safety_risk"))
                 for lang in ("en", "ar"):
-                    normalize_extras(wp[lang], lang)
+                    normalize_extras(wp[lang], lang, safety_risk=risk)
+                title = wp["en"].get("post_title", "")
+                topic_key = str(wp.get("topic_en", "")).casefold()
+                seen_at = [r for r in recent if isinstance(r, dict)
+                           and str(r.get("topic_key", "")).casefold() == topic_key]
+                if title and not re.search(r"\(Pt\.\d+\)\s*$", title):
+                    if re.match(r"^Ranking (Best Of|Funniest)\b", title) and seen_at:
+                        _t = f"{title} (Pt.{len(seen_at) + 1})"
+                        if len(_t) <= POST_TITLE_MAX_CHARS:
+                            wp["en"]["post_title"] = _t
             return data
         feedback = "; ".join(errors)
         log(f"    ! الصياغة خالفت القواعد (محاولة {attempt}/{GENERATION_ATTEMPTS}): {feedback}")
@@ -2587,6 +2902,43 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
+RECENT_SCRIPTS_FILE = Path(__file__).resolve().parent / "recent_scripts.json"
+RISK_WORDS = ("danger", "خطر", "fall", "سقوط", "water", "pool", "sea", "ماء", "مسبح", "بحر",
+              "vehicle", "car", "bike", "skateboard", "سيارة", "دراجة", "سكوتر")
+def _part_safety_risk(wpart: dict, apart: dict, clips_analysis: dict) -> bool:
+    """يكشف الخطر من وصف أي مقطع في الجزء (سقوط/ماء/مركبات/خطر)؛ يفضّل إشارة النموذج إن وُجدت."""
+    try:
+        if isinstance(wpart.get("safety_risk"), bool) and wpart["safety_risk"]:
+            return True
+    except Exception:
+        pass
+    blob = ""
+    for cid in (apart.get("ranking_order") or {}).values():
+        info = clips_analysis.get(cid, {}) or {}
+        for k in ("description", "safety_notes", "peak_description", "title", "category"):
+            v = info.get(k)
+            if isinstance(v, str):
+                blob += " " + v.lower()
+    extra = str(apart.get("ranking_reason_ar") or "")[:0]
+    return any(w in blob for w in RISK_WORDS)
+def load_recent_scripts(limit: int = 10) -> list:
+    try:
+        data = json.loads(RECENT_SCRIPTS_FILE.read_text(encoding="utf-8"))
+        return [r for r in data if isinstance(r, dict)][:limit] if isinstance(data, list) else []
+    except Exception:
+        return []
+def save_recent_script(part_data: dict) -> None:
+    """يحفظ آخر 10 عناوين/معايير محلياً لتجنّب تكرار الصيغة والمعيار في المرات القادمة."""
+    try:
+        rec = {"post_title_en": part_data.get("en", {}).get("post_title", ""),
+               "topic_en": part_data.get("topic_en", ""),
+               "topic_key": str(part_data.get("topic_en", "")).casefold(),
+               "criterion": part_data.get("en", {}).get("ranking_notes", {}).get("1", {}).get("criterion", "")}
+        items = [r for r in load_recent_scripts(100) if isinstance(r, dict)]
+        items.append(rec)
+        RECENT_SCRIPTS_FILE.write_text(json.dumps(items[-10:], ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception as exc:
+        log(f"    ! تعذّر حفظ recent_scripts.json: {exc}")
 def load_dotenv_file() -> None:
     env_path = Path(__file__).resolve().parent / ".env"
     if not env_path.is_file():
@@ -2678,6 +3030,8 @@ def main() -> None:
             log(f"    ! تعذّر تجهيز المؤثرات: {str(exc)[:120]}")
         created_projects = organize_and_build_all(root, folder, id_to_path, data["parts"])
         save_label_history(data["parts"])   # بعد نجاح البناء فقط
+        for _pd in data["parts"]:
+            save_recent_script(_pd)
 
         # نقل الأصول بعد نجاح كل شيء (حتى لا تضيع الملفات عند أي فشل):
         # المستخدمة إلى _Originals والمرفوضة إلى _Rejected، فلا تُعالج مجدداً في التشغيل التالي

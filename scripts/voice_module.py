@@ -17,8 +17,11 @@ import numpy as np
 RATE = 48000
 KOKORO_REPO = "hexgrad/Kokoro-82M"
 KOKORO_RATE = 24000
-KOKORO_SPEED = 1.1
-EDGE_RATE = "+10%"
+KOKORO_SPEED = 1.16            # إلقاء أسرع من الطبيعي بنسبة 15-20% لإيقاع Shorts
+EDGE_RATE = "+16%"
+KOKORO_TOP_BOOST = 1.07        # حماس المركز الأول (#1): سرعة أعلى قليلاً
+EDGE_TOP_RATE = "+24%"
+EDGE_TOP_PITCH = "+6Hz"
 DEFAULT_VOICES = {"kokoro_en": "am_michael", "edge_en": "en-US-AndrewNeural", "edge_ar": "ar-EG-ShakirNeural"}
 
 VOICE_PEAK_DB = -4.0          # بين -6 و -3
@@ -26,6 +29,7 @@ DUCK_LEVEL_DB = -20.0         # ذروة الخلفية أثناء الكلام
 DUCK_RAMP_SEC = 0.12
 SILENCE_FLOOR_DB = -40.0      # نسبة إلى ذروة المقطع الصوتي
 SILENCE_PAD_SEC = 0.04        # المتبقي من الصمت على الطرفين (المطلوب أقل من 0.1)
+MAX_INTERNAL_SILENCE_SEC = 0.1  # أطول صمت داخلي يُبقى بين الكلمات؛ ما زاد يُقصّ لإيقاع حيوي
 
 GAP_BEFORE_EVENT_SEC = 0.5    # ينتهي الكلام قبل المؤثر بنصف ثانية
 START_DELAY_SEC = 0.1
@@ -82,14 +86,14 @@ def _kokoro_words(tokens, offset: float) -> list[tuple]:
     return words
 
 
-def _synth_kokoro(text: str, lang: str, raw: Path) -> list[tuple]:
+def _synth_kokoro(text: str, lang: str, raw: Path, boost: bool = False) -> list[tuple]:
     global _kokoro
     if _kokoro is None:
         from kokoro import KPipeline      # يُحمَّل عند الحاجة فقط: torch ثقيل، والنموذج يُنزَّل أول مرة
         _kokoro = KPipeline(lang_code="a", repo_id=KOKORO_REPO, device="cpu")
     voice = os.environ.get("KOKORO_VOICE", "").strip() or DEFAULT_VOICES["kokoro_en"]
     chunks, words, offset = [], [], 0.0
-    for result in _kokoro(text, voice=voice, speed=KOKORO_SPEED):
+    for result in _kokoro(text, voice=voice, speed=KOKORO_SPEED * (KOKORO_TOP_BOOST if boost else 1.0)):
         if result.audio is None:
             continue
         chunks.append(np.asarray(result.audio, dtype=np.float32).reshape(-1))
@@ -101,14 +105,16 @@ def _synth_kokoro(text: str, lang: str, raw: Path) -> list[tuple]:
     return words
 
 
-def _synth_edge(text: str, lang: str, raw: Path) -> list[tuple]:
+def _synth_edge(text: str, lang: str, raw: Path, boost: bool = False) -> list[tuple]:
     import edge_tts
     voice = os.environ.get(f"EDGE_VOICE_{lang.upper()}", "").strip() or DEFAULT_VOICES[f"edge_{lang}"]
     words: list[tuple] = []
 
     async def run() -> None:
         audio = bytearray()
-        async for chunk in edge_tts.Communicate(text, voice, rate=EDGE_RATE, boundary="WordBoundary").stream():
+        async for chunk in edge_tts.Communicate(text, voice, rate=EDGE_TOP_RATE if boost else EDGE_RATE,
+                                                 pitch=EDGE_TOP_PITCH if boost else "+0Hz",
+                                                 boundary="WordBoundary").stream():
             if chunk["type"] == "audio":
                 audio.extend(chunk["data"])
             elif chunk["type"] == "WordBoundary":
@@ -155,10 +161,27 @@ def finish_voice(raw: Path, out: Path, text: str, timed: list[tuple]) -> dict:
     peak = float(np.abs(pcm).max()) if len(pcm) else 0.0
     if peak < 1e-3:
         raise RuntimeError("ملف صوتي صامت أو تالف")
+    words = _align_words(text, timed, len(pcm) / RATE)
+    # قصّ الصمت الداخلي الطويل (>0.1s) بين الكلمات مع إعادة ضبط توقيت الكلمات على الزمن الجديد
+    silent = np.abs(pcm) <= peak * _db(SILENCE_FLOOR_DB)
+    if silent.any():
+        keep = np.ones(len(pcm), dtype=bool)
+        max_run = int(MAX_INTERNAL_SILENCE_SEC * RATE)
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], silent.view(np.int8), [0]))))
+        for a, b in zip(edges[0::2], edges[1::2]):
+            if b - a > max_run:   # يُبقى 0.1s كحد أقصى إجمالي من الصمت (نصفها قبل القطع ونصفها بعده)
+                keep[a + max_run // 2:b - (max_run - max_run // 2)] = False
+        if not keep.all():
+            cum = np.concatenate(([0], np.cumsum(keep)))   # cum[s] = عينات محفوظة قبل الموضع s
+            def _remap(t: float) -> float:
+                return float(cum[min(max(int(round(t * RATE)), 0), len(pcm))]) / RATE
+            for w in words:
+                w["start"], w["end"] = _remap(w["start"]), _remap(w["end"])
+            pcm = pcm[keep]
+            peak = float(np.abs(pcm).max()) if len(pcm) else peak
     loud = np.flatnonzero(np.abs(pcm) > peak * _db(SILENCE_FLOOR_DB))
     pad = int(SILENCE_PAD_SEC * RATE)
     first, last = max(0, loud[0] - pad), min(len(pcm), loud[-1] + 1 + pad)
-    words = _align_words(text, timed, len(pcm) / RATE)
     pcm = pcm[first:last] * (_db(VOICE_PEAK_DB) / peak)
     fade = min(len(pcm) // 2, int(0.005 * RATE))
     pcm[:fade] *= np.linspace(0, 1, fade)
@@ -182,7 +205,7 @@ def synthesize(lines: dict[str, str], lang: str, out_dir: Path, log=print) -> di
         raw = out_dir / "_raw.tmp"
         try:
             for key, text in texts.items():
-                timed = engine(text, lang, raw)
+                timed = engine(text, lang, raw, boost=(key == "1"))   # ذروة الحماس عند المركز الأول
                 result[key] = finish_voice(raw, out_dir / f"voice_{key}.wav", text, timed)
             log(f"    [صوت {lang.upper()}] {len(result)} مقاطع عبر {name}")
             return result
