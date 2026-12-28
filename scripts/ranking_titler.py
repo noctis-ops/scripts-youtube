@@ -2208,6 +2208,41 @@ Return exactly {num_parts} part(s), using each provided Clip ID exactly once.
 # ---------------------------------------------------------------------------
 # المرحلة 2: موجه كاتب النصوص (مع معادلات GOLD REPORT)
 # ---------------------------------------------------------------------------
+def _competitor_title_block() -> str:
+    """أنماط عناوين المنافسين من data/master_analysis.json: إحصاء خفيف يُحقن في قسم صيغة العنوان.
+    إرشادي فقط (لا عناوين جاهزة للنسخ)؛ غياب الملف أو أي خطأ يعيد سلسلة فارغة."""
+    try:
+        from collections import Counter
+        import statistics
+        root = Path(__file__).resolve().parent.parent
+        path = Path(os.environ.get("MASTER_ANALYSIS_PATH", "").strip() or root / "data" / "master_analysis.json")
+        if not path.is_file():
+            path = root / "master_analysis.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        titles = [str(v.get("title") or "") for vids in (data.get("competitors") or {}).values()
+                  if isinstance(vids, list) for v in vids if isinstance(v, dict)]
+        titles = [t for t in titles if t.strip()]
+        if len(titles) < 10:
+            return ""
+        frames: Counter = Counter()
+        starts = 0
+        for t in titles:
+            ws = re.findall(r"[A-Za-z]+", t)
+            if len(ws) >= 2 and ws[0].casefold() == "ranking":
+                starts += 1
+                w2 = ws[2].casefold() if ws[1].casefold() == "the" and len(ws) >= 3 else ws[1].casefold()
+                frames[w2] += 1
+        top = ", ".join(f'"{w}" x{n}' for w, n in frames.most_common(3))
+        median_chars = int(statistics.median([len(t) for t in titles]))
+        moments = sum(1 for t in titles if re.search(r"\bmoments?\b", t, re.I))
+        return (f"  COMPETITOR EVIDENCE ({len(titles)} viral ranking titles from 4 rival channels - advisory statistics, "
+                f"never copy a title): the frame word right after \"Ranking\" is most often {top} "
+                f"({starts}/{len(titles)} titles open with \"Ranking\"); winning titles stay SHORT "
+                f"(median {median_chars} characters, about 4-6 words) and skip the word \"the\" after Ranking; "
+                f"topic nouns like Moments/Fails recur in {moments} of them. Prefer the leading frame above\n"
+                f"  unless today's clips are pure comedy fails, where the funnier-sounding frame fits better.")
+    except Exception:
+        return ""
 def build_writer_prompt(num_parts: int, history: dict, recent: list | None = None) -> str:
     mechanics = "\n".join(f"  - {m}" for m in random.sample(MECHANICS, len(MECHANICS)))
     recent_en = ", ".join(history.get("en", [])[-HISTORY_LIMIT:]) or "none"
@@ -2221,6 +2256,7 @@ def build_writer_prompt(num_parts: int, history: dict, recent: list | None = Non
     gold_block = "\n".join(f'  {i}. "{t}"' for i, t in enumerate(gold, 1)) \
         or "  (no GOLD REPORT file found - rely on the rules below)"
     cat_hints = "\n".join(f"  {k}: {v}" for k, v in CATEGORY_HASHTAG_HINTS.items())
+    comp_block = _competitor_title_block()
     principles = load_principles(log) or "(not available)"
     channel_skill = load_channel_skill(log) or "(not available)"
     return f"""You are the Head Writer of "Crown Chaos", a channel specialized EXCLUSIVELY in fast comedy rankings
@@ -2313,6 +2349,7 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
 - post_title ENGLISH (FIXED channel format, system limits apply): "Ranking Best Of {{Topic}}",
   "Ranking Funniest {{Topic}}" or "Ranking Craziest {{Topic}}" (the SAME title is shown inside the video,
   white part = everything after "Ranking") - 2-3 true topic words, MAX {POST_TITLE_MAX_CHARS} characters in total.
+{comp_block}
   Exactly ONE emoji at the very end (or none), NO hashtags inside, and it must NOT spoil the #1 clip.
   If the same topic already appears in the recent-titles list (section 8), append " (Pt.2)" - or "(Pt.3)"
   if Pt.2 is already there - instead of repeating the identical title.

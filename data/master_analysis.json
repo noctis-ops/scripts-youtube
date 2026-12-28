@@ -1,0 +1,2274 @@
+{
+  "retention_curves": {
+    "الناجح_25الف": [
+      [
+        0.01,
+        1.3247
+      ],
+      [
+        0.02,
+        1.2994999999999999
+      ],
+      [
+        0.03,
+        1.2466
+      ],
+      [
+        0.04,
+        1.1967
+      ],
+      [
+        0.05,
+        1.1737
+      ],
+      [
+        0.06,
+        1.1506
+      ],
+      [
+        0.07,
+        1.1345999999999998
+      ],
+      [
+        0.08,
+        1.1203
+      ],
+      [
+        0.09,
+        1.1113
+      ],
+      [
+        0.1,
+        1.1020999999999999
+      ],
+      [
+        0.11,
+        1.0705
+      ],
+      [
+        0.12,
+        1.0519
+      ],
+      [
+        0.13,
+        1.0345
+      ],
+      [
+        0.14,
+        1.0228
+      ],
+      [
+        0.15,
+        1.002
+      ],
+      [
+        0.16,
+        0.9704999999999999
+      ],
+      [
+        0.17,
+        0.9573999999999999
+      ],
+      [
+        0.18,
+        0.9497
+      ],
+      [
+        0.19,
+        0.9417
+      ],
+      [
+        0.2,
+        0.9356
+      ],
+      [
+        0.21,
+        0.9287000000000001
+      ],
+      [
+        0.22,
+        0.9211
+      ],
+      [
+        0.23,
+        0.9140999999999999
+      ],
+      [
+        0.24,
+        0.9044
+      ],
+      [
+        0.25,
+        0.899
+      ],
+      [
+        0.26,
+        0.8935
+      ],
+      [
+        0.27,
+        0.8901
+      ],
+      [
+        0.28,
+        0.888
+      ],
+      [
+        0.29,
+        0.8831
+      ],
+      [
+        0.3,
+        0.8776999999999999
+      ],
+      [
+        0.31,
+        0.8611
+      ],
+      [
+        0.32,
+        0.8501000000000001
+      ],
+      [
+        0.33,
+        0.8376
+      ],
+      [
+        0.34,
+        0.825
+      ],
+      [
+        0.35,
+        0.8115000000000001
+      ],
+      [
+        0.36,
+        0.7904000000000001
+      ],
+      [
+        0.37,
+        0.7829999999999999
+      ],
+      [
+        0.38,
+        0.7755
+      ],
+      [
+        0.39,
+        0.7664
+      ],
+      [
+        0.4,
+        0.7595999999999999
+      ],
+      [
+        0.41,
+        0.7518
+      ],
+      [
+        0.42,
+        0.7408
+      ],
+      [
+        0.43,
+        0.7281
+      ],
+      [
+        0.44,
+        0.7103
+      ],
+      [
+        0.45,
+        0.6917
+      ],
+      [
+        0.46,
+        0.6713
+      ],
+      [
+        0.47,
+        0.6534
+      ],
+      [
+        0.48,
+        0.6415000000000001
+      ],
+      [
+        0.49,
+        0.6247
+      ],
+      [
+        0.5,
+        0.6132
+      ],
+      [
+        0.51,
+        0.5985
+      ],
+      [
+        0.52,
+        0.5877
+      ],
+      [
+        0.53,
+        0.5772999999999999
+      ],
+      [
+        0.54,
+        0.5657
+      ],
+      [
+        0.55,
+        0.5603
+      ],
+      [
+        0.56,
+        0.5556
+      ],
+      [
+        0.57,
+        0.5497
+      ],
+      [
+        0.58,
+        0.5399
+      ],
+      [
+        0.59,
+        0.532
+      ],
+      [
+        0.6,
+        0.5288
+      ],
+      [
+        0.61,
+        0.5266
+      ],
+      [
+        0.62,
+        0.5257000000000001
+      ],
+      [
+        0.63,
+        0.5243
+      ],
+      [
+        0.64,
+        0.5231
+      ],
+      [
+        0.65,
+        0.522
+      ],
+      [
+        0.66,
+        0.5214
+      ],
+      [
+        0.67,
+        0.5203
+      ],
+      [
+        0.68,
+        0.5182
+      ],
+      [
+        0.69,
+        0.5143
+      ],
+      [
+        0.7,
+        0.5097
+      ],
+      [
+        0.71,
+        0.5038
+      ],
+      [
+        0.72,
+        0.4976
+      ],
+      [
+        0.73,
+        0.4936
+      ],
+      [
+        0.74,
+        0.488
+      ],
+      [
+        0.75,
+        0.4836
+      ],
+      [
+        0.76,
+        0.479
+      ],
+      [
+        0.77,
+        0.47729999999999995
+      ],
+      [
+        0.78,
+        0.47100000000000003
+      ],
+      [
+        0.79,
+        0.46
+      ],
+      [
+        0.8,
+        0.45380000000000004
+      ],
+      [
+        0.81,
+        0.44920000000000004
+      ],
+      [
+        0.82,
+        0.4449
+      ],
+      [
+        0.83,
+        0.442
+      ],
+      [
+        0.84,
+        0.44
+      ],
+      [
+        0.85,
+        0.4386
+      ],
+      [
+        0.86,
+        0.43700000000000006
+      ],
+      [
+        0.87,
+        0.4357
+      ],
+      [
+        0.88,
+        0.4338
+      ],
+      [
+        0.89,
+        0.4322
+      ],
+      [
+        0.9,
+        0.4286
+      ],
+      [
+        0.91,
+        0.42369999999999997
+      ],
+      [
+        0.92,
+        0.41609999999999997
+      ],
+      [
+        0.93,
+        0.40990000000000004
+      ],
+      [
+        0.94,
+        0.40549999999999997
+      ],
+      [
+        0.95,
+        0.4044
+      ],
+      [
+        0.96,
+        0.3985
+      ],
+      [
+        0.97,
+        0.38909999999999995
+      ],
+      [
+        0.98,
+        0.3776
+      ],
+      [
+        0.99,
+        0.3663
+      ],
+      [
+        1,
+        0.3663
+      ]
+    ],
+    "الناجح_المسبح": [
+      [
+        0.01,
+        1.3559
+      ],
+      [
+        0.02,
+        1.3466
+      ],
+      [
+        0.03,
+        1.3155000000000001
+      ],
+      [
+        0.04,
+        1.2551
+      ],
+      [
+        0.05,
+        1.2219
+      ],
+      [
+        0.06,
+        1.1926
+      ],
+      [
+        0.07,
+        1.1562000000000001
+      ],
+      [
+        0.08,
+        1.1312
+      ],
+      [
+        0.09,
+        1.1107
+      ],
+      [
+        0.1,
+        1.0939
+      ],
+      [
+        0.11,
+        1.0886
+      ],
+      [
+        0.12,
+        1.0843
+      ],
+      [
+        0.13,
+        1.0758
+      ],
+      [
+        0.14,
+        1.0567
+      ],
+      [
+        0.15,
+        1.0447
+      ],
+      [
+        0.16,
+        1.0295
+      ],
+      [
+        0.17,
+        1.0128
+      ],
+      [
+        0.18,
+        0.9933
+      ],
+      [
+        0.19,
+        0.9670000000000001
+      ],
+      [
+        0.2,
+        0.9329999999999999
+      ],
+      [
+        0.21,
+        0.8573999999999999
+      ],
+      [
+        0.22,
+        0.8001999999999999
+      ],
+      [
+        0.23,
+        0.7702
+      ],
+      [
+        0.24,
+        0.7443000000000001
+      ],
+      [
+        0.25,
+        0.731
+      ],
+      [
+        0.26,
+        0.7256999999999999
+      ],
+      [
+        0.27,
+        0.7204
+      ],
+      [
+        0.28,
+        0.7090000000000001
+      ],
+      [
+        0.29,
+        0.6994
+      ],
+      [
+        0.3,
+        0.6945999999999999
+      ],
+      [
+        0.31,
+        0.6887000000000001
+      ],
+      [
+        0.32,
+        0.6842
+      ],
+      [
+        0.33,
+        0.6794
+      ],
+      [
+        0.34,
+        0.6728000000000001
+      ],
+      [
+        0.35,
+        0.6685
+      ],
+      [
+        0.36,
+        0.6643000000000001
+      ],
+      [
+        0.37,
+        0.6618999999999999
+      ],
+      [
+        0.38,
+        0.6597
+      ],
+      [
+        0.39,
+        0.6581999999999999
+      ],
+      [
+        0.4,
+        0.6559999999999999
+      ],
+      [
+        0.41,
+        0.6518
+      ],
+      [
+        0.42,
+        0.6491
+      ],
+      [
+        0.43,
+        0.6475
+      ],
+      [
+        0.44,
+        0.6462
+      ],
+      [
+        0.45,
+        0.6456999999999999
+      ],
+      [
+        0.46,
+        0.6437999999999999
+      ],
+      [
+        0.47,
+        0.6414
+      ],
+      [
+        0.48,
+        0.6385000000000001
+      ],
+      [
+        0.49,
+        0.6347
+      ],
+      [
+        0.5,
+        0.6278
+      ],
+      [
+        0.51,
+        0.6084
+      ],
+      [
+        0.52,
+        0.5916
+      ],
+      [
+        0.53,
+        0.5794
+      ],
+      [
+        0.54,
+        0.5653
+      ],
+      [
+        0.55,
+        0.5595
+      ],
+      [
+        0.56,
+        0.5571
+      ],
+      [
+        0.57,
+        0.5557
+      ],
+      [
+        0.58,
+        0.5540999999999999
+      ],
+      [
+        0.59,
+        0.5523
+      ],
+      [
+        0.6,
+        0.5509000000000001
+      ],
+      [
+        0.61,
+        0.5493
+      ],
+      [
+        0.62,
+        0.5488000000000001
+      ],
+      [
+        0.63,
+        0.5475
+      ],
+      [
+        0.64,
+        0.5429999999999999
+      ],
+      [
+        0.65,
+        0.5371
+      ],
+      [
+        0.66,
+        0.5321
+      ],
+      [
+        0.67,
+        0.5305
+      ],
+      [
+        0.68,
+        0.5273
+      ],
+      [
+        0.69,
+        0.5257000000000001
+      ],
+      [
+        0.7,
+        0.5243
+      ],
+      [
+        0.71,
+        0.5238
+      ],
+      [
+        0.72,
+        0.5235
+      ],
+      [
+        0.73,
+        0.5222
+      ],
+      [
+        0.74,
+        0.5222
+      ],
+      [
+        0.75,
+        0.5219
+      ],
+      [
+        0.76,
+        0.5206000000000001
+      ],
+      [
+        0.77,
+        0.519
+      ],
+      [
+        0.78,
+        0.5147999999999999
+      ],
+      [
+        0.79,
+        0.5097
+      ],
+      [
+        0.8,
+        0.5052
+      ],
+      [
+        0.81,
+        0.49770000000000003
+      ],
+      [
+        0.82,
+        0.4964
+      ],
+      [
+        0.83,
+        0.4932
+      ],
+      [
+        0.84,
+        0.48950000000000005
+      ],
+      [
+        0.85,
+        0.4868
+      ],
+      [
+        0.86,
+        0.48310000000000003
+      ],
+      [
+        0.87,
+        0.48119999999999996
+      ],
+      [
+        0.88,
+        0.4794
+      ],
+      [
+        0.89,
+        0.4767
+      ],
+      [
+        0.9,
+        0.4733
+      ],
+      [
+        0.91,
+        0.469
+      ],
+      [
+        0.92,
+        0.46259999999999996
+      ],
+      [
+        0.93,
+        0.4576
+      ],
+      [
+        0.94,
+        0.4451
+      ],
+      [
+        0.95,
+        0.43310000000000004
+      ],
+      [
+        0.96,
+        0.4169
+      ],
+      [
+        0.97,
+        0.4057
+      ],
+      [
+        0.98,
+        0.3833
+      ],
+      [
+        0.99,
+        0.3823
+      ],
+      [
+        1,
+        0.3818
+      ]
+    ],
+    "المتوقف_التزلج": [],
+    "المتوقف_الماء": []
+  },
+  "my_channel": {
+    "titles": {
+      "OEOqBTEVSFI": "Ranking the funniest crocodile moments 🐊🤣",
+      "yLQfArYID0Y": "Ranking The Craziest Basketball Moments 🏀😂",
+      "CkBA4LcTviU": "Ranking The Funniest Water Fails Caught On Camera 🌊😂",
+      "JChUEwsvbX8": "Ranking The Funniest Skatepark Fails 🛹😂",
+      "wpC5AZFj8h4": "Ranking The Wildest Pool Fails Caught On Camera 🌊😂",
+      "kDGTZ8qni2A": "Ranking the 5 weirdest gym moments you've ever seen 🤯 #gym #funny #shorts",
+      "PHMTwPC-YUw": "Ranking Unexpected Baby Moments 😂👶",
+      "PvnS-wF_-qI": "Ranking Funniest Fails 😂😭",
+      "71ULIsb1NsM": "Ranking The Most Brutal Fails 5-1 😂💀",
+      "6NWIbqIgEIk": "Ranking the funniest reactions of cats to babies 🐱🤣",
+      "lQixUJej4Cw": "Ranking Funniest Seal Moments 🦭😂",
+      "RSX88Cwhihw": "Ranking The Funniest Pool Fails 🏊‍♂️😂"
+    },
+    "video_metrics": {
+      "kind": "youtubeAnalytics#resultTable",
+      "columnHeaders": [
+        {
+          "name": "video",
+          "columnType": "DIMENSION",
+          "dataType": "STRING"
+        },
+        {
+          "name": "views",
+          "columnType": "METRIC",
+          "dataType": "INTEGER"
+        },
+        {
+          "name": "estimatedMinutesWatched",
+          "columnType": "METRIC",
+          "dataType": "INTEGER"
+        },
+        {
+          "name": "averageViewDuration",
+          "columnType": "METRIC",
+          "dataType": "INTEGER"
+        },
+        {
+          "name": "averageViewPercentage",
+          "columnType": "METRIC",
+          "dataType": "FLOAT"
+        },
+        {
+          "name": "likes",
+          "columnType": "METRIC",
+          "dataType": "INTEGER"
+        },
+        {
+          "name": "comments",
+          "columnType": "METRIC",
+          "dataType": "INTEGER"
+        },
+        {
+          "name": "shares",
+          "columnType": "METRIC",
+          "dataType": "INTEGER"
+        }
+      ],
+      "rows": [
+        [
+          "PHMTwPC-YUw",
+          24992,
+          8457,
+          30,
+          68.5,
+          462,
+          4,
+          11
+        ],
+        [
+          "RSX88Cwhihw",
+          6819,
+          1608,
+          22,
+          66.77,
+          39,
+          2,
+          6
+        ],
+        [
+          "lQixUJej4Cw",
+          2753,
+          477,
+          17,
+          49.74,
+          53,
+          3,
+          6
+        ],
+        [
+          "71ULIsb1NsM",
+          1806,
+          629,
+          29,
+          60.43999999999999,
+          16,
+          4,
+          3
+        ],
+        [
+          "wpC5AZFj8h4",
+          128,
+          30,
+          26,
+          77.67,
+          4,
+          3,
+          3
+        ],
+        [
+          "6NWIbqIgEIk",
+          36,
+          7,
+          24,
+          88.69,
+          5,
+          0,
+          0
+        ],
+        [
+          "yLQfArYID0Y",
+          22,
+          4,
+          20,
+          43.28,
+          1,
+          0,
+          0
+        ],
+        [
+          "PvnS-wF_-qI",
+          15,
+          3,
+          18,
+          42.11,
+          3,
+          2,
+          0
+        ],
+        [
+          "kDGTZ8qni2A",
+          14,
+          6,
+          49,
+          106,
+          3,
+          2,
+          0
+        ],
+        [
+          "JChUEwsvbX8",
+          9,
+          4,
+          66,
+          151.23,
+          3,
+          3,
+          1
+        ],
+        [
+          "CkBA4LcTviU",
+          2,
+          0,
+          23,
+          63.93,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    "traffic_sources": {
+      "kind": "youtubeAnalytics#resultTable",
+      "columnHeaders": [
+        {
+          "name": "insightTrafficSourceType",
+          "columnType": "DIMENSION",
+          "dataType": "STRING"
+        },
+        {
+          "name": "views",
+          "columnType": "METRIC",
+          "dataType": "INTEGER"
+        }
+      ],
+      "rows": [
+        [
+          "NO_LINK_OTHER",
+          0
+        ],
+        [
+          "SUBSCRIBER",
+          206
+        ],
+        [
+          "YT_CHANNEL",
+          220
+        ],
+        [
+          "YT_SEARCH",
+          992
+        ],
+        [
+          "RELATED_VIDEO",
+          1
+        ],
+        [
+          "YT_OTHER_PAGE",
+          60
+        ],
+        [
+          "EXT_URL",
+          9
+        ],
+        [
+          "PLAYLIST",
+          5
+        ],
+        [
+          "SHORTS",
+          35102
+        ],
+        [
+          "SOUND_PAGE",
+          1
+        ]
+      ]
+    }
+  },
+  "competitors": {
+    "UCSTOSIgqwEDiVmwu4Aq914Q": [
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "KYfhGrxK5zY",
+        "video_url": "https://www.youtube.com/watch?v=KYfhGrxK5zY",
+        "title": "Parte 424| TOQUE🍳.Contenido para q te rías y aprendas que NO hacer🦍 #rankong #humor",
+        "description": "",
+        "tags": [],
+        "duration": 45,
+        "view_count": 1194,
+        "like_count": 65,
+        "comment_count": 5,
+        "yemen_time": "2026-12-28 02:02 AM",
+        "top_comments": [
+          "Quinto",
+          "Quintoo",
+          "CUARTOOO",
+          "Tercero",
+          "Segundooo"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "p5pq2HFBwiM",
+        "video_url": "https://www.youtube.com/watch?v=p5pq2HFBwiM",
+        "title": "Parte 423| NO ME SALIO...🍅Contenido para q te rías y aprendas que NO hacer🦍. #rankong #humor",
+        "description": "",
+        "tags": [],
+        "duration": 50,
+        "view_count": 1726991,
+        "like_count": 29082,
+        "comment_count": 5,
+        "yemen_time": "2026-12-26 11:14 PM",
+        "top_comments": [
+          "La mama del bro (1) le reinisio el wifi",
+          "En el primero la chica lo hizo bien Perú el chico Cómo no le iba a salir bien si tenía el bote abierto yo me quedé el hueso",
+          "En el 2 sería perfectamente yo? Siempre me caigo asi",
+          "El 3 tiene autismo o q XD 😂😂😂😂"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "MshFgc7EwW8",
+        "video_url": "https://www.youtube.com/watch?v=MshFgc7EwW8",
+        "title": "Parte 422| CAMBIO...⚽Contenido para q te rías y aprendas que NO hacer🦍 #rankong #humor",
+        "description": "",
+        "tags": [],
+        "duration": 42,
+        "view_count": 825762,
+        "like_count": 8412,
+        "comment_count": 5,
+        "yemen_time": "2026-12-25 10:23 PM",
+        "top_comments": [
+          "😅",
+          "😅",
+          "😊😂",
+          "😂😂😂😂"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "NHAF5sUXuhU",
+        "video_url": "https://www.youtube.com/watch?v=NHAF5sUXuhU",
+        "title": "Parte 421| ALLA Q VOY💥. Contenido para q te rías y aprendas que NO hacer🦍 #rankong #humor",
+        "description": "",
+        "tags": [],
+        "duration": 34,
+        "view_count": 1022012,
+        "like_count": 9688,
+        "comment_count": 5,
+        "yemen_time": "2026-12-24 09:29 PM",
+        "top_comments": [
+          "Ojalá que sí porque si es así ya lo verás si es verdad? Bueno que tengas una feliz noche que descanses :) un abrazo grande para todos",
+          "😂😂😂😂😂😂😂",
+          "Eso sí dolio",
+          "😂😂😂😂",
+          "Ha😂"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "HzLuEpkgbMQ",
+        "video_url": "https://www.youtube.com/watch?v=HzLuEpkgbMQ",
+        "title": "parte 420| NO ME AGUANTA 🎄 Contenido para q te rías y aprendas que NO hacer🦍 #rankong #humor",
+        "description": "",
+        "tags": [],
+        "duration": 32,
+        "view_count": 321780,
+        "like_count": 5451,
+        "comment_count": 5,
+        "yemen_time": "2026-12-23 10:50 PM",
+        "top_comments": [
+          "😂",
+          "3 huss huss huss",
+          "El primero 😂😂😂",
+          "Nada k ver el gato"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "AW2zb1P-5Kc",
+        "video_url": "https://www.youtube.com/watch?v=AW2zb1P-5Kc",
+        "title": "Parte 419| LA FOTO...💥.Contenido para q te rías y aprendas que NO hacer🦍 #rankong #humor",
+        "description": "",
+        "tags": [],
+        "duration": 25,
+        "view_count": 178246,
+        "like_count": 3042,
+        "comment_count": 5,
+        "yemen_time": "2026-12-22 09:35 PM",
+        "top_comments": [
+          "Primera me fijas?",
+          "Debarias practicar andar 😂😂",
+          "The first one hahahahahahahahs",
+          "😂😂😂",
+          "😂😂😂😂😂😂😂"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "lQkGY-shrps",
+        "video_url": "https://www.youtube.com/watch?v=lQkGY-shrps",
+        "title": "Parte 418| TENGO ALGO💦. Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 42,
+        "view_count": 389118,
+        "like_count": 7707,
+        "comment_count": 5,
+        "yemen_time": "2026-12-22 01:11 AM",
+        "top_comments": [
+          "😂",
+          "El 4 asi no se juega☠️",
+          "😂😂😂😂😂",
+          "Me sorprende la fuerza que tiene el del numero 5 ese tipo de cocodrilo llega a pesar 450 a 1000 kilos",
+          "El 5 ee mas ia"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "lUAuY92Y8ls",
+        "video_url": "https://www.youtube.com/watch?v=lUAuY92Y8ls",
+        "title": "Parte 417| UY😳.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 26,
+        "view_count": 485324,
+        "like_count": 8483,
+        "comment_count": 5,
+        "yemen_time": "2026-12-20 08:59 PM",
+        "top_comments": [
+          "No hombre mi hijo me van a regañar por ese botellón de agua Ya se acabó el agua en la casa bueno atrapar toda la semana por lo menos vamos vamos a ayudar en la casa y no va a parar hasta que saque buenas calificaciones Así va a dejar de trapear",
+          "El chico que tiró su el agua se resbaló como un perro",
+          "El 5. Me muero de risa",
+          "😂"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "u_cNCtUdUic",
+        "video_url": "https://www.youtube.com/watch?v=u_cNCtUdUic",
+        "title": "Parte 416| MUY FÁCIL 💥.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 52,
+        "view_count": 4513603,
+        "like_count": 78245,
+        "comment_count": 5,
+        "yemen_time": "2026-12-19 09:59 PM",
+        "top_comments": [
+          "😂Xdxdxdxd😘🤣😳🥷🏻📱🤣 lo",
+          "Yo igual",
+          "😂😂",
+          "El 5: me quedé sin hijos",
+          "Wk wk wk"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "dEH-z76S-2E",
+        "video_url": "https://www.youtube.com/watch?v=dEH-z76S-2E",
+        "title": "Parte 415| ANIMAL 😱.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 34,
+        "view_count": 2355376,
+        "like_count": 40216,
+        "comment_count": 5,
+        "yemen_time": "2026-12-18 10:10 PM",
+        "top_comments": [
+          "XDD con el primero 😂",
+          "Eh mira esto atiende 🗣️🔥 hoy SOBRADO",
+          "Lomperor es ke en el titulo pone rankong jajaja con o",
+          "Ranking❌\nRankong✅"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "M6v0cepg4yY",
+        "video_url": "https://www.youtube.com/watch?v=M6v0cepg4yY",
+        "title": "Parte 414| SE DONDE VIVES💦.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 43,
+        "view_count": 8872187,
+        "like_count": 106419,
+        "comment_count": 5,
+        "yemen_time": "2026-12-17 11:15 PM",
+        "top_comments": [
+          "😂😂😂😂",
+          "el bro de la popo",
+          "POV mi papa :",
+          "😂😂😂😂😂",
+          "Y tú voz era necesaria para el video"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "y5N8DU9F09E",
+        "video_url": "https://www.youtube.com/watch?v=y5N8DU9F09E",
+        "title": "Parte 413| TARZAN🌴.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 42,
+        "view_count": 530464,
+        "like_count": 10797,
+        "comment_count": 5,
+        "yemen_time": "2026-12-16 10:21 PM",
+        "top_comments": [
+          "Agarraros que el terremoto",
+          "El 2 se rompía la espalda",
+          "Tarrzan ooooooooooo   Número. 5",
+          "Número 1☢️☢️☢️☢️☢️😂"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "0wvsBD4RVds",
+        "video_url": "https://www.youtube.com/watch?v=0wvsBD4RVds",
+        "title": "Parte 412| RAMIPEZ✋🤚.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 40,
+        "view_count": 502708,
+        "like_count": 10137,
+        "comment_count": 5,
+        "yemen_time": "2026-12-15 11:59 PM",
+        "top_comments": [
+          "Rega mi pez más bien Rega mi palo",
+          "El cuarto se rompió la columna vertebral y encima ni siquiera pescó ni un simple pescadito",
+          "El tercero se mojó hasta la cabeza",
+          "El segundo en vez de pescar un pescado lo que terminó pescando fue gripe",
+          "El primero se encontró a la sirenita"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "3WC7SckkctA",
+        "video_url": "https://www.youtube.com/watch?v=3WC7SckkctA",
+        "title": "Parte 411| FRENA💦.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 25,
+        "view_count": 2302749,
+        "like_count": 22713,
+        "comment_count": 5,
+        "yemen_time": "2026-12-14 09:43 PM",
+        "top_comments": [
+          "El primero JAJAJAJJ",
+          "😢😅😅😅",
+          "❤❤❤❤❤❤😂"
+        ]
+      },
+      {
+        "channel_name": "RanKong",
+        "channel_followers": null,
+        "video_id": "2rsfM6cSt_g",
+        "video_url": "https://www.youtube.com/watch?v=2rsfM6cSt_g",
+        "title": "Parte 410| Y LO FALLO...😵.Contenido para q te rías y aprendas que NO hacer🦍 #humor #rankong",
+        "description": "",
+        "tags": [],
+        "duration": 23,
+        "view_count": 8287978,
+        "like_count": 59125,
+        "comment_count": 5,
+        "yemen_time": "2026-12-13 08:00 PM",
+        "top_comments": [
+          "El entrenador",
+          "Celebración 😂😂",
+          "Pero ke leches haces tu aqui🗣🔥🔥🔥",
+          "Cuidado con la gente JOD-🗣️🔥🔥",
+          "Y lo fallo soy buenísimo palabra que llegan al riñón izquierdo"
+        ]
+      }
+    ],
+    "UCUnbOxUiYjzRQpwMV6SAZLg": [
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "Kioj0RsspKY",
+        "video_url": "https://www.youtube.com/watch?v=Kioj0RsspKY",
+        "title": "Ranking Funniest Spider Moments",
+        "description": "#shorts #usa #spider",
+        "tags": [],
+        "duration": 21,
+        "view_count": 13495,
+        "like_count": 239,
+        "comment_count": 3,
+        "yemen_time": "2026-12-27 11:58 PM",
+        "top_comments": [
+          "MR SPIDYYY",
+          "❤❤❤",
+          "Hello"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "byDzSwhivUU",
+        "video_url": "https://www.youtube.com/watch?v=byDzSwhivUU",
+        "title": "Ranking Best Tiktok Filter Moments",
+        "description": "#shorts #usa #tiktok",
+        "tags": [],
+        "duration": 21,
+        "view_count": 118044,
+        "like_count": 1074,
+        "comment_count": 5,
+        "yemen_time": "2026-12-27 01:24 AM",
+        "top_comments": [
+          "I judge people by how they move",
+          "hahahahahahah filters",
+          "Jajajajaja  🤣",
+          "Crazy",
+          "Simply amazing and truly inspiring! 😍🌟 Keep spreading beauty, happiness, and creativity through your wonderful content. More power to you! 💐❤️❤😊😮🎉😊❤😊❤"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "YxU-963on0Y",
+        "video_url": "https://www.youtube.com/watch?v=YxU-963on0Y",
+        "title": "Ranking Best Bird Call Moments",
+        "description": "#shorts #usa",
+        "tags": [],
+        "duration": 20,
+        "view_count": 51589,
+        "like_count": 522,
+        "comment_count": 5,
+        "yemen_time": "2026-12-26 05:00 AM",
+        "top_comments": [
+          "Best moments bro",
+          "This is truly outstanding! 🥳✨ I really admire your talent, dedication, and creativity. You deserve all the love and appreciation! 💕🙌❤😊🎉😮❤😊❤😊❤",
+          "no 5 was crazy",
+          "Imagine in the middle of the forest and you hear a shoebill😂",
+          "That shoebill gun noise at number 1 does not sound real at all 😂"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "PcyblBRqX6Q",
+        "video_url": "https://www.youtube.com/watch?v=PcyblBRqX6Q",
+        "title": "Ranking The Best Christmas Party Game Moments 🎅✨",
+        "description": "#shorts #christmas",
+        "tags": [],
+        "duration": 21,
+        "view_count": 23979,
+        "like_count": 222,
+        "comment_count": 5,
+        "yemen_time": "2026-12-26 12:39 AM",
+        "top_comments": [
+          "So beautiful and inspiring! 🌸🥰 Your work always brings a smile and positive energy. Keep up the fantastic work! 💖🌷❤😊❤😮❤🎉❤❤😊",
+          "Bro was giving them a free show 😂",
+          "4 IS BEST",
+          "Fell off",
+          "Brooo❤😢😂😂"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "nUtBJMzTsIg",
+        "video_url": "https://www.youtube.com/watch?v=nUtBJMzTsIg",
+        "title": "Ranking Weird Bird Sounds",
+        "description": "Ranking Weird Bird Sounds\n#shorts #usa #birds #birdsounds",
+        "tags": [],
+        "duration": 21,
+        "view_count": 87638,
+        "like_count": 951,
+        "comment_count": 5,
+        "yemen_time": "2026-12-24 11:38 PM",
+        "top_comments": [
+          "number 5 is like me.",
+          "❤️",
+          "😮😮😮",
+          "5",
+          "😂😂"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "RHPlJST3uw4",
+        "video_url": "https://www.youtube.com/watch?v=RHPlJST3uw4",
+        "title": "Ranking Funniest Horse Moments",
+        "description": "#horse #shorts #usa",
+        "tags": [],
+        "duration": 20,
+        "view_count": 368313,
+        "like_count": 2125,
+        "comment_count": 5,
+        "yemen_time": "2026-12-24 02:35 AM",
+        "top_comments": [
+          "this is american horse",
+          "I think Steven had a crush 🥰",
+          "What did that horse sniff💀",
+          "Bro that horse is a genius 😂😂😂 opportunity comes but ones 😂😂😂",
+          "😂"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "qz8SFSmHAaQ",
+        "video_url": "https://www.youtube.com/watch?v=qz8SFSmHAaQ",
+        "title": "Ranking Best Mentos and Cola Moments",
+        "description": "#shorts #usa #cocacola",
+        "tags": [],
+        "duration": 20,
+        "view_count": 211029,
+        "like_count": 1273,
+        "comment_count": 5,
+        "yemen_time": "2026-12-23 01:25 AM",
+        "top_comments": [
+          "omg",
+          "😅😅😂",
+          "2 is real?",
+          "fahhh the first one looollllll",
+          "Granny gotta lock in"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "cc92wE-ecPc",
+        "video_url": "https://www.youtube.com/watch?v=cc92wE-ecPc",
+        "title": "Ranking Funniest Snowball Fight Moments",
+        "description": "#shorts #usa #ranking",
+        "tags": [],
+        "duration": 21,
+        "view_count": 2758295,
+        "like_count": 11986,
+        "comment_count": 5,
+        "yemen_time": "2026-12-22 12:10 AM",
+        "top_comments": [
+          "😂😂",
+          "ayo chill !!!",
+          "Semoga Di Indonesia ada salju ❤❤❤❤❤❤❤😂😂😂",
+          "This so funny😂"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "PwdUz7Hqzes",
+        "video_url": "https://www.youtube.com/watch?v=PwdUz7Hqzes",
+        "title": "Ranking Best Taekwondo Kid Moments",
+        "description": "#shorts #usa #taekwondo",
+        "tags": [],
+        "duration": 19,
+        "view_count": 2767473,
+        "like_count": 13168,
+        "comment_count": 5,
+        "yemen_time": "2026-12-21 01:20 AM",
+        "top_comments": [
+          "Caca",
+          "No. 1 was too cute 😄",
+          "😂",
+          "😅"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "j0aEX12yjmE",
+        "video_url": "https://www.youtube.com/watch?v=j0aEX12yjmE",
+        "title": "Ranking Funniest Kids Drawing Moments",
+        "description": "#shorts #usa #ranking",
+        "tags": [],
+        "duration": 20,
+        "view_count": 1507301,
+        "like_count": 10723,
+        "comment_count": 5,
+        "yemen_time": "2026-12-20 02:18 AM",
+        "top_comments": [
+          "What is this Fahhhhhhh",
+          "Le moustique raté"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "ni6gNwa9izo",
+        "video_url": "https://www.youtube.com/watch?v=ni6gNwa9izo",
+        "title": "Ranking Best ASMR Moments",
+        "description": "#shorts #usa #asmr",
+        "tags": [],
+        "duration": 20,
+        "view_count": 1413591,
+        "like_count": 8523,
+        "comment_count": 5,
+        "yemen_time": "2026-12-19 05:41 AM",
+        "top_comments": [
+          "😅😅😅😅😅😅😅😅😅😅😂",
+          "The first one is like why did that happened me gggggiiiiiiiiiirrrrrrrrrrrrrrrrllllllllllllllll",
+          "😂",
+          "😂😂😂😂😂😂😂😂😂😂😂😂😂😂😂",
+          "😂😂😂😂😂😮😮😮"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "X1KSD9hm1a0",
+        "video_url": "https://www.youtube.com/watch?v=X1KSD9hm1a0",
+        "title": "Ranking Best Baby Taking Medicine",
+        "description": "#shorts #usa #ranking",
+        "tags": [],
+        "duration": 21,
+        "view_count": 1413956,
+        "like_count": 7117,
+        "comment_count": 5,
+        "yemen_time": "2026-12-19 02:07 AM",
+        "top_comments": [
+          "Dude no1😂",
+          "😂",
+          "😂😂",
+          "❤❤",
+          "😂😂😂😂"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "__i9sLKn3e0",
+        "video_url": "https://www.youtube.com/watch?v=__i9sLKn3e0",
+        "title": "Ranking Uncanny Strength Moments Pt. 2",
+        "description": "#shorts #usa #ranking",
+        "tags": [],
+        "duration": 21,
+        "view_count": 1917787,
+        "like_count": 12632,
+        "comment_count": 5,
+        "yemen_time": "2026-12-18 12:35 PM",
+        "top_comments": [
+          "What does those kids eat bro😭🥀",
+          "4 should be 1 tbh",
+          "😅😅😅😅"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "ScXj5qrri9Y",
+        "video_url": "https://www.youtube.com/watch?v=ScXj5qrri9Y",
+        "title": "Ranking Funniest Kids Painting Moments",
+        "description": "#shorts #usa #ranking",
+        "tags": [],
+        "duration": 20,
+        "view_count": 7558565,
+        "like_count": 40819,
+        "comment_count": 5,
+        "yemen_time": "2026-12-18 01:38 AM",
+        "top_comments": [
+          "kkkkkkkkk😂😂😂😂😂",
+          "76",
+          "Thats ai bro",
+          "I don’t know why these kids just draw it and it’s like a different animal😂😂😂😂😂😂😂😂😂😂😂😅😢😊"
+        ]
+      },
+      {
+        "channel_name": "AuraShorts",
+        "channel_followers": null,
+        "video_id": "S4nEsoncIiY",
+        "video_url": "https://www.youtube.com/watch?v=S4nEsoncIiY",
+        "title": "Ranking Funniest Street Moments",
+        "description": "Ranking Funniest Street Moments\n#shorts #usa #ranking",
+        "tags": [],
+        "duration": 21,
+        "view_count": 395199,
+        "like_count": 2496,
+        "comment_count": 5,
+        "yemen_time": "2026-12-17 07:00 AM",
+        "top_comments": [
+          "SO FUNNY",
+          "jajajajaj",
+          "😂",
+          "😂😂😂😂",
+          "É. BUro"
+        ]
+      }
+    ],
+    "UCnqtwXNVh-EzU8fYcxGhSnA": [
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "9Y8hYohCpPQ",
+        "video_url": "https://www.youtube.com/watch?v=9Y8hYohCpPQ",
+        "title": "Ranking How Animals Look Like When Wet 😭",
+        "description": "Ranking How Animals Look Like When Wet",
+        "tags": [],
+        "duration": 21,
+        "view_count": 11645058,
+        "like_count": 94847,
+        "comment_count": 5,
+        "yemen_time": "2026-11-06 06:56 PM",
+        "top_comments": [
+          "Que bom🙂❤",
+          "Sis páli is kjut",
+          "Đó là lý do tui nó sợ tắm",
+          "Bro you don't upload shorts what happens. Is this niche is not eligible for YouTube"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "zw6ugKBs3rM",
+        "video_url": "https://www.youtube.com/watch?v=zw6ugKBs3rM",
+        "title": "Ranking Craziest Trampoline Moments 😭",
+        "description": "Ranking Craziest Trampoline Moments",
+        "tags": [],
+        "duration": 24,
+        "view_count": 16648458,
+        "like_count": 128481,
+        "comment_count": 5,
+        "yemen_time": "2026-11-03 12:48 AM",
+        "top_comments": [
+          "Second clip😭",
+          "best is 5",
+          "Wow😂",
+          "I like your  video",
+          "MANO O NÚMERO 6 ☠️☠️😰"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "Yd4rZBecs3U",
+        "video_url": "https://www.youtube.com/watch?v=Yd4rZBecs3U",
+        "title": "Ranking Best Lights Off Challenge 😭",
+        "description": "Ranking Best Lights Off Challenge",
+        "tags": [],
+        "duration": 24,
+        "view_count": 1388196,
+        "like_count": 16847,
+        "comment_count": 5,
+        "yemen_time": "2026-10-30 10:21 PM",
+        "top_comments": [
+          "Is he real spiderman ?",
+          "MANO O 4 ☠️. EU ACHO QUE DEVE TER CUSTADO CARO AQUILO.",
+          "🎉🎉😂😂😂😂",
+          "this type of content is minitizable or not",
+          "last one made me fall of my chair😂"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "V5S_NGta9b8",
+        "video_url": "https://www.youtube.com/watch?v=V5S_NGta9b8",
+        "title": "Ranking Best Recreation Memes 😭",
+        "description": "Ranking Best Recreation Memes",
+        "tags": [],
+        "duration": 25,
+        "view_count": 7672193,
+        "like_count": 63579,
+        "comment_count": 5,
+        "yemen_time": "2026-10-27 06:05 AM",
+        "top_comments": [
+          "😂",
+          "All crazy 😮",
+          "😂"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "IlrMR45cLGA",
+        "video_url": "https://www.youtube.com/watch?v=IlrMR45cLGA",
+        "title": "Ranking Funniest Face Puzzle Filter 😭",
+        "description": "Ranking Funniest Face Puzzle Filter",
+        "tags": [],
+        "duration": 24,
+        "view_count": 11662458,
+        "like_count": 72519,
+        "comment_count": 5,
+        "yemen_time": "2026-10-24 05:33 AM",
+        "top_comments": [
+          "😂😂😂😂😂",
+          "What was the last one",
+          "🤣",
+          "I like it 👍"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "r0imCrZWDmw",
+        "video_url": "https://www.youtube.com/watch?v=r0imCrZWDmw",
+        "title": "Ranking Best Rasengan Trend 💀",
+        "description": "Ranking Best Rasengan Trend",
+        "tags": [],
+        "duration": 23,
+        "view_count": 10570083,
+        "like_count": 56081,
+        "comment_count": 5,
+        "yemen_time": "2026-10-21 04:13 AM",
+        "top_comments": [
+          "Level 3 😂",
+          "Level 3 is crazy 🤣",
+          "💩😅😅",
+          "😂🎉😢😮😅❤️",
+          "No 3 was amazing 😮"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "1lZnfmSLq2E",
+        "video_url": "https://www.youtube.com/watch?v=1lZnfmSLq2E",
+        "title": "Ranking Netflix Cutoff Moments 😭",
+        "description": "Ranking Netflix Cutoff Moments",
+        "tags": [],
+        "duration": 22,
+        "view_count": 356417,
+        "like_count": 5369,
+        "comment_count": 5,
+        "yemen_time": "2026-10-18 03:00 AM",
+        "top_comments": [
+          "😢😂",
+          "😅😂",
+          "is this really the original sound of netflix cause they rhyme a lot🤣🤣🤣",
+          "so funny",
+          "😂😂"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "NnWkawABb1U",
+        "video_url": "https://www.youtube.com/watch?v=NnWkawABb1U",
+        "title": "Ranking Cutest Hamster Moments 😭",
+        "description": "Ranking Cutest Hamster Moments",
+        "tags": [],
+        "duration": 21,
+        "view_count": 422532,
+        "like_count": 8362,
+        "comment_count": 5,
+        "yemen_time": "2026-10-13 09:28 PM",
+        "top_comments": [
+          "Pin me bro",
+          "Awesome 🎉",
+          "They're cuteeeee 😢",
+          "Number four is so cute and kind 😍🥰😊",
+          "wooooooow"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "St6jviCNE1M",
+        "video_url": "https://www.youtube.com/watch?v=St6jviCNE1M",
+        "title": "Ranking Best Sleep Alarm Moments 😭",
+        "description": "Ranking Best Sleep Alarm Moments",
+        "tags": [],
+        "duration": 23,
+        "view_count": 8536896,
+        "like_count": 69304,
+        "comment_count": 5,
+        "yemen_time": "2026-10-10 09:31 PM",
+        "top_comments": [
+          "All unexpected 😂",
+          "5 😂😂😂😂",
+          "The first one 😅",
+          "this alarm machines are just crazy, i wouldn't like to have one😂😂😂",
+          "number 3 broooo"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "sEswTfDFaXg",
+        "video_url": "https://www.youtube.com/watch?v=sEswTfDFaXg",
+        "title": "Ranking Pets Taking Medicine 😭",
+        "description": "Ranking Pets Taking Medicine",
+        "tags": [],
+        "duration": 21,
+        "view_count": 23025922,
+        "like_count": 221404,
+        "comment_count": 5,
+        "yemen_time": "2026-10-07 11:26 PM",
+        "top_comments": [
+          "Felt the first one 😂",
+          "The last one",
+          "TAO OF THE MACHINE SCOTT HUM PHREY'S REMIX \nTHE ROOTS AND BT \nBLADE  II SOUNDTRACK",
+          "Fourth one was unexpected right 😂😂😂😂",
+          "The #1 dog with its mouth wide open like that caught me completely off guard 😭 And the golden at #5 crunching it with that betrayed look is exactly how mine acts."
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "qRHSxLXJ0MY",
+        "video_url": "https://www.youtube.com/watch?v=qRHSxLXJ0MY",
+        "title": "Ranking Minecraft Items In Real Life 😭",
+        "description": "Ranking Minecraft Items In Real Life 2",
+        "tags": [],
+        "duration": 23,
+        "view_count": 2798184,
+        "like_count": 28393,
+        "comment_count": 5,
+        "yemen_time": "2026-10-04 11:55 PM",
+        "top_comments": [
+          "no.1 is lucky",
+          "😂😂😂😂😂😂😂😂😂😂😂😂❤️",
+          "😂",
+          "❤️",
+          "expectation vs real life😂"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "YvVh2vSm5e4",
+        "video_url": "https://www.youtube.com/watch?v=YvVh2vSm5e4",
+        "title": "Ranking Minecraft Items In Real Life 😭",
+        "description": "Ranking Minecraft Items In Real Life",
+        "tags": [],
+        "duration": 23,
+        "view_count": 43422689,
+        "like_count": 272579,
+        "comment_count": 5,
+        "yemen_time": "2026-10-02 03:05 AM",
+        "top_comments": [
+          "That's not loyalty",
+          "Way better actually😂",
+          "😂😂😂",
+          "😢",
+          "But the mop btw the third mop\nWhere was it"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "30BwRCzuTs0",
+        "video_url": "https://www.youtube.com/watch?v=30BwRCzuTs0",
+        "title": "Ranking Best MJ Dance Imitations 😭",
+        "description": "Ranking Best MJ Dance Imitations",
+        "tags": [],
+        "duration": 23,
+        "view_count": 15709455,
+        "like_count": 150217,
+        "comment_count": 5,
+        "yemen_time": "2026-09-29 04:06 AM",
+        "top_comments": [
+          "Okay the chicken having actual rhythm was not expected 😂",
+          "Why cannot believe it’s so funny",
+          "4 bro breaking his ankles 😂",
+          "Last 1 😂😂"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "57VbrhvQL-Q",
+        "video_url": "https://www.youtube.com/watch?v=57VbrhvQL-Q",
+        "title": "Ranking Craziest Water Blob Launches 😭",
+        "description": "Ranking Craziest Water Blob Launches",
+        "tags": [],
+        "duration": 27,
+        "view_count": 1529723,
+        "like_count": 12369,
+        "comment_count": 5,
+        "yemen_time": "2026-09-25 09:52 PM",
+        "top_comments": [
+          "Number 5 be like",
+          "Hahahaha",
+          "😂😂😂😂😂😂🫪🫪🫪🫸🏻🫷🏻",
+          "😊😂",
+          "2026😂"
+        ]
+      },
+      {
+        "channel_name": "Polar Ranks",
+        "channel_followers": null,
+        "video_id": "jQL9_AOOaaM",
+        "video_url": "https://www.youtube.com/watch?v=jQL9_AOOaaM",
+        "title": "Ranking Best Spider Moments 😭",
+        "description": "Ranking Best Spider Moments 2",
+        "tags": [],
+        "duration": 24,
+        "view_count": 3543168,
+        "like_count": 45119,
+        "comment_count": 5,
+        "yemen_time": "2026-09-23 01:31 AM",
+        "top_comments": [
+          "😂",
+          "All unexpected",
+          "W spider jump-scare"
+        ]
+      }
+    ],
+    "UCeJVhXTGl1y8qSeEFSjf9cA": [
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "b9cFhFqqDFw",
+        "video_url": "https://www.youtube.com/watch?v=b9cFhFqqDFw",
+        "title": "Ranking Best Of Waterslide Moments (Pt.2)",
+        "description": "",
+        "tags": [],
+        "duration": 37,
+        "view_count": 830180,
+        "like_count": 6510,
+        "comment_count": 5,
+        "yemen_time": "2026-12-27 07:06 PM",
+        "top_comments": [
+          "Angelic and Shiny 💚💜🌈  \nConnect with your OWN heartspace FIRST.  \nLuv and hugs 💚🫂💜",
+          "Whoaaaa 😂😂😂",
+          ", oi😊😢",
+          "Un kB   annéeahahaahaha🎉ahaha ahaha k(😊😊😢",
+          "Merdeus"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "xi13FSeCUmg",
+        "video_url": "https://www.youtube.com/watch?v=xi13FSeCUmg",
+        "title": "Ranking Best Of Monster Truck Moments",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 37,
+        "view_count": 3775460,
+        "like_count": 22894,
+        "comment_count": 5,
+        "yemen_time": "2026-12-27 09:53 AM",
+        "top_comments": [
+          "Разве их подвеска выдерживает всё это?",
+          "The last one 🥶",
+          "Only ogs remember these guys.",
+          "😂"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "_NhiJ98rYFg",
+        "video_url": "https://www.youtube.com/watch?v=_NhiJ98rYFg",
+        "title": "Ranking Best Of Christmas Party Games",
+        "description": "#ranking #shorts #usa #christmas",
+        "tags": [],
+        "duration": 36,
+        "view_count": 2952615,
+        "like_count": 43184,
+        "comment_count": 5,
+        "yemen_time": "2026-12-25 07:24 PM",
+        "top_comments": [
+          "😂😂😂",
+          "#5 needs to be nerfed 😂",
+          "Number one used a THU’UM. The last Dragonborn.",
+          "\"Merry Christmas\"",
+          "Regarding number 4, I think the guy has a lot of experience with that sort of thing, hahaha. I feel for the family, having to see that. 😔"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "LqVFyk8nFxU",
+        "video_url": "https://www.youtube.com/watch?v=LqVFyk8nFxU",
+        "title": "Ranking Best Of Punching Machine Moments",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 33,
+        "view_count": 1231550,
+        "like_count": 13039,
+        "comment_count": 5,
+        "yemen_time": "2026-12-24 09:54 PM",
+        "top_comments": [
+          "💀☠️",
+          "IPTU",
+          "Level 5 just through a little punch and destroyed thecpower"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "Yp_UmfObWu0",
+        "video_url": "https://www.youtube.com/watch?v=Yp_UmfObWu0",
+        "title": "Ranking Best Of Waterslide Moments",
+        "description": "#shorts #usa #ranking",
+        "tags": [],
+        "duration": 38,
+        "view_count": 5564277,
+        "like_count": 33742,
+        "comment_count": 5,
+        "yemen_time": "2026-12-23 08:25 PM",
+        "top_comments": [
+          "great😅",
+          "😂😂😂😂😂😂😂",
+          "Zero survival instincts, 100% vibes 😭🔥",
+          "🤟i",
+          "is the🇰🇭"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "I8iOxOjjBJo",
+        "video_url": "https://www.youtube.com/watch?v=I8iOxOjjBJo",
+        "title": "Ranking Best Of Elderly Couple Moments",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 37,
+        "view_count": 10096444,
+        "like_count": 277732,
+        "comment_count": 5,
+        "yemen_time": "2026-12-22 11:00 AM",
+        "top_comments": [
+          "The egg thing and the husband is hilarious!\nThe birthday husband is adorable!\nAnd I could NOT deal with NO one yell/snore in his sleep!!!",
+          "you shoud see what else she can do ✌️😭😭",
+          "And so you see... The first guy plays for dhar man",
+          "This is a situation where both parties need to sleep in different rooms at the opposite ends of the house. There’s just no other way. Really."
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "EjsHkM8oIYw",
+        "video_url": "https://www.youtube.com/watch?v=EjsHkM8oIYw",
+        "title": "Ranking Best Of Dad Strength",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 38,
+        "view_count": 7017924,
+        "like_count": 55729,
+        "comment_count": 5,
+        "yemen_time": "2026-12-21 10:30 PM",
+        "top_comments": [
+          "El 5 ya no parecía sandia",
+          "The second one, he’s playing Gilla with crush",
+          "I’ll never mees with them",
+          "POV you're dating his daughter what do you do"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "AkR6QYhAov8",
+        "video_url": "https://www.youtube.com/watch?v=AkR6QYhAov8",
+        "title": "Ranking Best Of Scariest Fish Attacks",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 34,
+        "view_count": 11073433,
+        "like_count": 74505,
+        "comment_count": 5,
+        "yemen_time": "2026-12-20 10:05 PM",
+        "top_comments": [
+          "The 1 what is that?",
+          "For those who don’t know the first one the reason why the guy is so scared of the first one is because it will actually go up your private part and it will get stuck but they’re only attracted to urine so they only do that if you pee in there so you’re fine as long as you don’t pee in the lake",
+          "No. 3 casually getting his arm nearly amputated:"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "jg7YcEzMg9k",
+        "video_url": "https://www.youtube.com/watch?v=jg7YcEzMg9k",
+        "title": "Ranking Best Of Snowball Fights",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 37,
+        "view_count": 47924321,
+        "like_count": 529939,
+        "comment_count": 5,
+        "yemen_time": "2026-12-20 10:10 AM",
+        "top_comments": [
+          "Revenge tim",
+          "First:",
+          "Number 6",
+          "fear magneto",
+          "why did he grab a ice spike for but funny to see"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "N8c3Lmbf9WI",
+        "video_url": "https://www.youtube.com/watch?v=N8c3Lmbf9WI",
+        "title": "Ranking Best Of Uncanny Sharpness",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 38,
+        "view_count": 11222480,
+        "like_count": 167938,
+        "comment_count": 5,
+        "yemen_time": "2026-12-19 10:40 AM",
+        "top_comments": [
+          "побрил волос",
+          "the apple didnt realize it was cut ahh",
+          "Uma faca está afiada até demais",
+          "Lock em up"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "BFd2MOCHQ-A",
+        "video_url": "https://www.youtube.com/watch?v=BFd2MOCHQ-A",
+        "title": "Ranking Best Of Turtle Moments",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 39,
+        "view_count": 19017653,
+        "like_count": 362575,
+        "comment_count": 5,
+        "yemen_time": "2026-12-18 11:07 AM",
+        "top_comments": [
+          "Bros having a family meeting",
+          "Rafa wtf is my new vocal stim lol",
+          "Mothers meeting",
+          "Мне на последнем черепаху жалко, её по кругу пустили",
+          "Were the last ones getting married"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "jeJQfYT_fOo",
+        "video_url": "https://www.youtube.com/watch?v=jeJQfYT_fOo",
+        "title": "Ranking Best Of Uncanny Strength (Pt.3)",
+        "description": "No one was harmed in the making of the video.\n#ranking #shorts #usa",
+        "tags": [],
+        "duration": 39,
+        "view_count": 38575578,
+        "like_count": 530380,
+        "comment_count": 5,
+        "yemen_time": "2026-12-17 09:54 PM",
+        "top_comments": [
+          "Vclllll😊",
+          "Eu literalmente no último",
+          "||Are you single||* (for the last one)*"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "y1JtnTGruA8",
+        "video_url": "https://www.youtube.com/watch?v=y1JtnTGruA8",
+        "title": "Ranking Best Of Mutton Bustin Moments",
+        "description": "DISCLAIMER: This video shows a supervised rodeo event known as mutton busting. All participants are wearing safety gear and are monitored by trained adults. This activity should not be attempted without proper supervision and safety precautions. No one was harmed in the making of this video.\n\n#shorts #usa #ranking",
+        "tags": [],
+        "duration": 38,
+        "view_count": 8236479,
+        "like_count": 41652,
+        "comment_count": 5,
+        "yemen_time": "2026-12-16 09:44 PM",
+        "top_comments": [
+          "😂 haha  ikendudat  and da girl\nIs bauns",
+          "Yea definitely got 24 minutes",
+          "24 minutes was funny😂",
+          "I think the reason they were holding her was because that there was other lambs and they held her so she didn’t get hurt! ( correct me if am wrong )",
+          "I could do at least like 30 seconds because I do horse riding and I could at least like sit like 500 bucks"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "6rPGwy10vBI",
+        "video_url": "https://www.youtube.com/watch?v=6rPGwy10vBI",
+        "title": "Ranking Best Of Uncanny Aiming",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 35,
+        "view_count": 8470037,
+        "like_count": 120206,
+        "comment_count": 5,
+        "yemen_time": "2026-12-16 09:26 AM",
+        "top_comments": [
+          "They have aim bot",
+          "🫪🫪🫪🫪🫪🫪🫪🥶🥶🥶💀💀💀☠️",
+          "We live amongst villains",
+          "The last one is a deadly sniper"
+        ]
+      },
+      {
+        "channel_name": "MrPurifiedWater",
+        "channel_followers": null,
+        "video_id": "aaiw4fxaufI",
+        "video_url": "https://www.youtube.com/watch?v=aaiw4fxaufI",
+        "title": "Ranking Best Of Customer States (Pt.3)",
+        "description": "#ranking #shorts #usa",
+        "tags": [],
+        "duration": 39,
+        "view_count": 6116318,
+        "like_count": 115953,
+        "comment_count": 5,
+        "yemen_time": "2026-12-14 10:12 PM",
+        "top_comments": [
+          "FIBERGLASS",
+          "Truck sounds like a snare drum 😂😂😂😂😂",
+          "[Level 3] that ain't a break thats a gas pedal",
+          "Dw abt 4, it’s just taking a piss",
+          "😢;😅😮😊😊"
+        ]
+      }
+    ]
+  }
+}
