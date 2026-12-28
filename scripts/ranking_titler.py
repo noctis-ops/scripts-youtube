@@ -2239,8 +2239,9 @@ def _competitor_title_block() -> str:
                 f"never copy a title): the frame word right after \"Ranking\" is most often {top} "
                 f"({starts}/{len(titles)} titles open with \"Ranking\"); winning titles stay SHORT "
                 f"(median {median_chars} characters, about 4-6 words) and skip the word \"the\" after Ranking; "
-                f"topic nouns like Moments/Fails recur in {moments} of them. Prefer the leading frame above\n"
-                f"  unless today's clips are pure comedy fails, where the funnier-sounding frame fits better.")
+                f"topic nouns like Moments/Fails recur in {moments} of them. Our channel frame stays FIXED as "
+                f"\"Ranking Funniest {{Topic}}\" whatever the counts above say - vary only the 2-3 topic words "
+                f"so no two titles ever repeat.")
     except Exception:
         return ""
 def build_writer_prompt(num_parts: int, history: dict, recent: list | None = None) -> str:
@@ -2346,9 +2347,10 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
     Hilarious / أضحك، أطرف، سقطات. Craziest, Wildest, Unreal / أغرب، أجنّ، أقوى are only for clips that are truly
     shocking, strange or impressive, never as a generic label for comedy. Cute -> a warm word. Never mislead.
   * The Arabic topic is written independently, not translated.
-- post_title ENGLISH (FIXED channel format, system limits apply): "Ranking Best Of {{Topic}}",
-  "Ranking Funniest {{Topic}}" or "Ranking Craziest {{Topic}}" (the SAME title is shown inside the video,
-  white part = everything after "Ranking") - 2-3 true topic words, MAX {POST_TITLE_MAX_CHARS} characters in total.
+- post_title ENGLISH (FIXED channel format - the ONLY allowed shape, system limits apply):
+  "Ranking Funniest {{Topic}}" (the SAME title is shown inside the video,
+  white part = everything after "Ranking") - 2-3 true topic words, MAX {POST_TITLE_MAX_CHARS} characters in total,
+  and NO word "the" right after "Ranking". Never use "Best Of" or any other frame word.
 {comp_block}
   Exactly ONE emoji at the very end (or none), NO hashtags inside, and it must NOT spoil the #1 clip.
   If the same topic already appears in the recent-titles list (section 8), append " (Pt.2)" - or "(Pt.3)"
@@ -2726,9 +2728,9 @@ def validate_result(data: dict, num_parts: int, expected_ids: set[str], history:
             title = one_line(block["post_title"])
             words = title.split()
             if lang == "en":
-                # صيغة القناة الموحدة: Ranking Best Of/Funniest {Topic} (Pt.N) ضمن الحد الأقصى
-                if len(title) > POST_TITLE_MAX_CHARS or not re.match(r"^Ranking (Best Of|Funniest|Craziest)\b", title):
-                    errors.append(f"[الجزء {idx} - en] post_title بصيغة Ranking Best Of/Funniest/Craziest ≤{POST_TITLE_MAX_CHARS} حرفاً: {title}")
+                # صيغة القناة الثابتة الوحيدة: Ranking Funniest {Topic} (Pt.N) ضمن الحد الأقصى وبلا the بعد Ranking
+                if len(title) > POST_TITLE_MAX_CHARS or not re.match(r"^Ranking Funniest\b", title):
+                    errors.append(f"[الجزء {idx} - en] post_title بصيغة Ranking Funniest {{Topic}} ≤{POST_TITLE_MAX_CHARS} حرفاً: {title}")
                 if "#" in title or _count_emoji(title) > 1 or (_count_emoji(title) and not _EMOJI_END_RE.search(title)):
                     errors.append(f"[الجزء {idx} - en] post_title بلا هاشتاقات وبإيموجي واحد كحد أقصى في النهاية: {title}")
                 opener = re.sub(r"\s*\(Pt\.\d+\)\s*$", "", title).casefold()
@@ -2988,7 +2990,7 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
                 seen_at = [r for r in recent if isinstance(r, dict)
                            and str(r.get("topic_key", "")).casefold() == topic_key]
                 if title and not re.search(r"\(Pt\.\d+\)\s*$", title):
-                    if re.match(r"^Ranking (Best Of|Funniest|Craziest)\b", title) and seen_at:
+                    if re.match(r"^Ranking Funniest\b", title) and seen_at:
                         _t = f"{title} (Pt.{len(seen_at) + 1})"
                         if len(_t) <= POST_TITLE_MAX_CHARS:
                             wp["en"]["post_title"] = _t
