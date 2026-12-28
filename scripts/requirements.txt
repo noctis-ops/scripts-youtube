@@ -5,3 +5,6 @@ edge-tts>=7.2.0
 kokoro>=0.9.4; python_version < "3.13"
 # torch 2.16 حذف torch.jit.script الذي تحتاجه Kokoro، فيفشل تحميلها
 torch<2.16; python_version < "3.13"
+# أداة تحليل المنافسين عند الطلب (scripts/competitor_miner.py) — بلا مفتاح API
+yt-dlp>=2024.10.0
+pandas>=2.0

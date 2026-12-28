@@ -109,6 +109,8 @@ MAIN_TITLE_FIT_CHARS = 13        # أطول سطر عنوان داخل الفي�
 DESC_MAX_CHARS = 125             # الوصف كله قبل الهاشتاقات
 SAFETY_NOTES = {"en": "Safety note: Do not try to copy the moments in this video.",
                 "ar": "تنبيه السلامة: لا تحاول تقليد اللحظات في هذا الفيديو."}
+PINNED_FALLBACK = {"en": "Be honest: does #2 actually beat #1, or is the crown safe? 👑",
+                   "ar": "بصراحة: هل الثاني يستاهل يتقدم على الأول؟ 👑"}
 ZOOM_END_SEC = 2.5               # التقريب السلس في أول ثوانٍ من كل لقطة
 ZOOM_TO_SCALE = 1.15             # من 100% إلى 115%
 REPLAY_SRC_US = 800_000          # آخر 0.8 ثانية من اللقطة تُعاد...
@@ -1821,6 +1823,7 @@ def build_titles_txt(part_data: dict) -> str:
         lines.append(f"Post_Description: {question} {tags}")   # الوصف (≤125 حرفاً incl. تنبيه السلامة) ثم الهاشتاقات
         lines.append(f"Post_Hashtags: {tags}")
         lines.append(f"Post_Keywords: {', '.join(b.get('keywords') or [])}")
+        lines.append(f"Pinned_Comment: {one_line(b.get('pinned_comment') or PINNED_FALLBACK.get(lang, ''))}   # التعليق المثبّت")
         lines.append(f"=== {lang_name} VOICE SCRIPT ===")
         lines.append(f"Hook_Line: {b.get('hook_line') or HOOK_TEXT[lang]}")
         for n in CLIP_NUMBERS:
@@ -1845,6 +1848,157 @@ def build_titles_txt(part_data: dict) -> str:
     for cue in sorted(part_data.get("sfx_plan") or [], key=lambda c: (-c["rank"], c["time"])):
         lines.append(f"SFX_{cue['rank']}: {cue['name']} @ {cue['time']:.2f}s | {one_line(cue['reason'])}")
     return "\n".join(lines) + "\n"
+# ---------------------------------------------------------------------------
+# حارس النيش + بصمة منع التكرار (fail-soft بالكامل: أي فشل يعني تجاوز الفحص لا إيقاف البناء)
+# ---------------------------------------------------------------------------
+USED_HASHES_FILE = Path(__file__).resolve().parent / "used_hashes.json"
+def _clip_fingerprint(path: Path) -> list[str]:
+    """بصمة إطارات سريعة: 8 لقطات مصغرة 8x8 رمادية (hex)؛ فارغة عند أي فشل."""
+    try:
+        dur = get_video_info(path)[0] / 1e6
+        if dur <= 0:
+            return []
+        frames: list[str] = []
+        for frac in (0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.97):
+            p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{dur * frac:.2f}", "-i", str(path),
+                                "-frames:v", "1", "-vf", "scale=8:8,format=gray", "-f", "rawvideo", "-"],
+                               capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+            if len(p.stdout) >= 64:
+                frames.append(p.stdout[:64].hex())
+        return frames
+    except Exception:
+        return []
+def _hash_similarity(a_hex: str, b_hex: str) -> float:
+    try:
+        a, b = bytes.fromhex(a_hex), bytes.fromhex(b_hex)
+        if not a or len(a) != len(b):
+            return 0.0
+        return 1.0 - (sum(abs(x - y) for x, y in zip(a, b)) / len(a)) / 255.0
+    except Exception:
+        return 0.0
+def _load_used_hashes() -> list[dict]:
+    try:
+        data = json.loads(USED_HASHES_FILE.read_text(encoding="utf-8"))
+        return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+    except Exception:
+        return []
+def _check_reused_clips(part_folder: Path) -> list[str]:
+    """مقاطع شبيهة ≥90% بمقاطع استُخدمت سابقاً؛ أي فشل يعني قائمة فارغة (لا تعطيل للبناء)."""
+    if os.environ.get("USED_HASH_CHECK", "1").strip().casefold() in ("0", "no", "off"):
+        return []
+    try:
+        used = _load_used_hashes()
+        if not used:
+            return []
+        bad: list[str] = []
+        for rank in CLIP_NUMBERS:
+            fp = _clip_fingerprint(part_folder / f"{rank}.mp4")
+            if not fp:
+                continue
+            for entry in used:
+                sims = [_hash_similarity(x, y) for x, y in zip(fp, entry.get("frames") or [])]
+                if sims and sum(sims) / len(sims) >= 0.90:
+                    bad.append(f"{rank}.mp4 ≈ {entry.get('name', '?')} ({sum(sims) / len(sims):.0%})")
+                    break
+        return bad
+    except Exception:
+        return []
+def _register_part_hashes(part_folder: Path, title: str = "") -> None:
+    """يضيف بصمات مقاطع الجزء المبني بنجاح إلى used_hashes.json لمنع إعادة استخدامها لاحقاً."""
+    try:
+        used = _load_used_hashes()
+        known = {tuple(e.get("frames") or []) for e in used}
+        for rank in CLIP_NUMBERS:
+            fp = _clip_fingerprint(part_folder / f"{rank}.mp4")
+            if fp and tuple(fp) not in known:
+                used.append({"name": f"{rank}.mp4", "title": title, "frames": fp})
+                known.add(tuple(fp))
+        USED_HASHES_FILE.write_text(json.dumps(used[-500:], ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception as exc:
+        log(f"    ! تعذّر حفظ used_hashes.json: {exc}")
+def _past_published_titles() -> list[str]:
+    """عناويننا السابقة: من master_analysis.json (my_channel) + recent_scripts إن وُجدا؛ fail-soft."""
+    titles: list[str] = []
+    try:
+        root = Path(__file__).resolve().parent.parent
+        path = Path(os.environ.get("MASTER_ANALYSIS_PATH", "").strip() or root / "data" / "master_analysis.json")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        mine = ((data.get("my_channel") or {}).get("titles") or {})
+        if isinstance(mine, dict):
+            titles += [str(t) for t in mine.values() if str(t).strip()]
+        elif isinstance(mine, list):
+            titles += [str(t) for t in mine if str(t).strip()]
+    except Exception:
+        pass
+    try:
+        titles += [str(r.get("post_title_en") or "") for r in load_recent_scripts(50) if isinstance(r, dict)]
+    except Exception:
+        pass
+    return [t for t in titles if t.strip()]
+GUARDIAN_COMEDY_WORDS = ("funny", "funniest", "fail", "laugh", "cute", "kids", "kid", "baby", "animal",
+                         "cat", "dog", "meme", "boy", "pool", "skate", "gym", "moments", "prank", "silly",
+                         "أضحك", "طفل", "قط", "كلب", "مضحك", "سقطة", "مسبح")
+def niche_guardian_score(part_data: dict) -> tuple[int, list[str]]:
+    """درجة توافق الجزء مع هوية القناة (Ranking Funniest لكوميديا نظيفة) من 100 + ملاحظات.
+    ≥80 مقبول، 60-79 تحذير، <60 يُقترح إيقاف البناء. البيانات الناقصة تُحتسب كاملة (fail-soft)."""
+    notes: list[str] = []
+    score = 0
+    en = part_data.get("en") or {}
+    title = one_line(en.get("post_title") or "")
+    if re.match(r"^Ranking Funniest\b", title) and len(title) <= POST_TITLE_MAX_CHARS:
+        score += 25
+    else:
+        notes.append("صيغة العنوان ليست Ranking Funniest ضمن 40 حرفاً")
+    tail = title.split("Funniest", 1)[-1].casefold() if "funniest" in title.casefold() else title.casefold()
+    if not re.search(r"\bthe\b", tail) and "best of" not in title.casefold() and "craziest" not in title.casefold():
+        score += 10
+    else:
+        notes.append("العنوان يحوي the بعد Funniest أو إطاراً غير Funniest")
+    blob = " ".join([title, one_line(part_data.get("topic_en") or ""), one_line(en.get("hook_line") or ""),
+                     " ".join(map(str, en.get("hashtags") or []))]).casefold()
+    hits = sum(1 for w in GUARDIAN_COMEDY_WORDS if w in blob)
+    score += min(15, hits * 3)
+    if hits < 2:
+        notes.append("كلمات الكوميديا/الهوية قليلة في العنوان والوسوم والخطاف")
+    hook_ok = 0
+    for lang in ("en", "ar"):
+        h = one_line((part_data.get(lang) or {}).get("hook_line") or "")
+        if h and len(h.split()) <= HOOK_LINE_MAX_WORDS + 2:
+            hook_ok += 1
+    score += hook_ok * 5
+    if hook_ok < 2:
+        notes.append("الخطاف مفقود أو طويل جداً في إحدى اللغتين")
+    counts: list[int] = []
+    for lang in ("en", "ar"):
+        b = part_data.get(lang) or {}
+        v = b.get("voice") if isinstance(b.get("voice"), dict) else {}
+        counts += [len(re.findall(r"[\w'’-]*\w[\w'’-]*", one_line(str(x))))
+                   for x in v.values() if str(x).strip()]
+    if counts:
+        good = sum(1 for c in counts if c >= 7)
+        score += round(20 * good / len(counts))
+        if good < len(counts):
+            notes.append(f"أسطر صوت أقصر من 7 كلمات ({good}/{len(counts)} كاملة)")
+    else:
+        score += 20
+    tags = {str(t).strip().casefold() for t in (en.get("hashtags") or [])}
+    if {"#ranking", "#shorts"} <= tags:
+        score += 10
+    else:
+        notes.append("الهاشتاقات لا تتضمن #ranking و#shorts معاً")
+    stop = {"ranking", "funniest", "the"}
+    mine_tokens = {w for w in re.findall(r"[a-z']+", title.casefold()) if w not in stop}
+    dup = False
+    for past in _past_published_titles():
+        pt = {w for w in re.findall(r"[a-z']+", past.casefold()) if w not in stop}
+        if mine_tokens and pt and len(mine_tokens & pt) / len(mine_tokens | pt) >= 0.8:
+            dup = True
+            break
+    if dup:
+        notes.append("العنوان شبه مطابق لعنوان منشور سابق")
+    else:
+        score += 10
+    return score, notes
 # ---------------------------------------------------------------------------
 # التوزيع الآمن + الهوك + بناء مشاريع CapCut لكل جزء
 # ---------------------------------------------------------------------------
@@ -1889,6 +2043,17 @@ def organize_and_build_all(
                 final_path.unlink()
             tmp_path.rename(final_path)
             log(f"    المركز #{rank} ({rank}.mp4) <-- كان: {orig_name}")
+        # ---- بوابتا ما قبل البناء: بصمة منع التكرار ثم حارس النيش (fail-soft) ----
+        _reused = _check_reused_clips(part_folder)
+        if _reused:
+            log(f"    ! [بصمة المحتوى] مقاطع مطابقة/شبيهة ≥90% لمقاطع سابقة — أُوقف بناء هذا الجزء: {', '.join(_reused)}")
+            continue
+        if os.environ.get("NICHE_GUARDIAN", "1").strip().casefold() not in ("0", "no", "off"):
+            _gscore, _gnotes = niche_guardian_score(part)
+            if _gscore < 60:
+                log(f"    ! [حارس النيش] الدرجة {_gscore}/100 < 60 — أُوقف بناء هذا الجزء وأعد صياغته: {'; '.join(_gnotes)}")
+                continue
+            log(f"    [حارس النيش] الدرجة {_gscore}/100" + (f" (تحذير: {'; '.join(_gnotes)})" if _gscore < 80 else " ✓"))
         # ---- Hook (مرة واحدة لكل جزء، يُشارك بين EN و AR) ----
         hook_path = build_hook_teaser(part_folder, part.get("hook_peak_sec"), part)
         txt_content = build_titles_txt(part)
@@ -1896,21 +2061,25 @@ def organize_and_build_all(
         txt_path.write_text(txt_content, encoding="utf-8")
         log(f"    [OK] تم إنشاء: {txt_path.name}")
 
-        # التعليق الصوتي (Hook_Line ثم Voice_5..Voice_1) لكل لغة
+        # التعليق الصوتي (Hook_Line ثم Voice_5..Voice_1) لكل لغة، مع تنويع الأداء حسب نوع كل مقطع
+        _cats = {str(r): c for r, c in zip(CLIP_NUMBERS, part.get("categories") or []) if c}
         part["voices"] = {}
         for lang in ("en", "ar"):
             lines_out = {"hook": part[lang].get("hook_line") or HOOK_TEXT[lang], **(part[lang].get("voice") or {})}
-            part["voices"][lang] = synthesize(lines_out, lang, part_folder / f"_Audio_{lang.upper()}", log)
+            part["voices"][lang] = synthesize(lines_out, lang, part_folder / f"_Audio_{lang.upper()}", log, _cats)
 
         # بناء مشروع CapCut الإنجليزي والعربي
         proj_en_name = f"{base_folder.name}Part{p_idx}_EN"
         proj_ar_name = f"{base_folder.name}Part{p_idx}_AR"
+        _built_before = len(created_capcut_projects)
         if build_capcut_project(tpl_en, proj_en_name, part_folder, part, "en", black_gap, hook_path, whoosh):
             log(f"    [CapCut EN] تم بناء المشروع الجاهز: {proj_en_name}")
             created_capcut_projects.append(proj_en_name)
         if build_capcut_project(tpl_ar, proj_ar_name, part_folder, part, "ar", black_gap, hook_path, whoosh):
             log(f"    [CapCut AR] تم بناء المشروع الجاهز: {proj_ar_name}")
             created_capcut_projects.append(proj_ar_name)
+        if len(created_capcut_projects) > _built_before:
+            _register_part_hashes(part_folder, one_line((part.get("en") or {}).get("post_title") or ""))
     return created_capcut_projects
 # ---------------------------------------------------------------------------
 # منطق إعادة المحاولة
@@ -2370,6 +2539,9 @@ The rules and formats in sections 1, 6 and 7 always win over the habits seen in 
   water (pool/sea/rain play) or vehicles (cars, bikes, skateboards...) - even playful ones; false only when
   every clip is completely safe. When it is true, keep THIS description very short (about 60 characters):
   the system appends the fixed safety note after it. Never write that note (or "No one was harmed") yourself.
+- pinned_comment: ONE short debatable question (max about 110 characters) that ignites argument specifically about
+  the #1 vs #2 ranking ("Be honest: does #2 secretly beat #1, or is the crown safe?"). Controversial but true to
+  these clips - never clickbait about something not shown. Ends with ?/؟. Different angle from post_description.
 - hashtags: 3 to 5 ONLY, ALWAYS including "#ranking" and "#shorts" (put those two first), plus up to 3 tags
   matching the dominant categories of the part's clips. Never more than 5, never "#shorts" alone.
   Category hints:
@@ -2438,7 +2610,7 @@ OUTPUT: valid JSON only (no markdown), exactly this structure:
                                 "2": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
                                 "1": {{"ranking_reason": "", "transition_line": "", "criterion": ""}}}},
              "hook_line": "", "voice": {{"5": "", "4": "", "3": "", "2": "", "1": ""}},
-             "post_title": "", "post_description": "", "hashtags": ["#ranking", "#shorts"], "keywords": [""]}},
+             "post_title": "", "post_description": "", "pinned_comment": "", "hashtags": ["#ranking", "#shorts"], "keywords": [""]}},
       "ar": {{"clips": {{"5": "", "4": "", "3": "", "2": "", "1": ""}},
              "ranking_notes": {{"5": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
                                 "4": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
@@ -2446,7 +2618,7 @@ OUTPUT: valid JSON only (no markdown), exactly this structure:
                                 "2": {{"ranking_reason": "", "transition_line": "", "criterion": ""}},
                                 "1": {{"ranking_reason": "", "transition_line": "", "criterion": ""}}}},
              "hook_line": "", "voice": {{"5": "", "4": "", "3": "", "2": "", "1": ""}},
-             "post_title": "", "post_description": "", "hashtags": ["#ranking", "#shorts"], "keywords": [""]}}
+             "post_title": "", "post_description": "", "pinned_comment": "", "hashtags": ["#ranking", "#shorts"], "keywords": [""]}}
     }}
   ]
 }}
@@ -2565,10 +2737,12 @@ def voice_slot(info: dict) -> dict:
               for lang, rate in VOICE_WORDS_PER_SEC.items()}
     return {"speak": speak, **limits}
 def _clamp_description(text: str, limit: int) -> str:
-    """يقص الوصف عند حد الكلمات ويضمن علامة استفهام في النهاية."""
-    text = one_line(text)
+    """ينظّف الوصف: يحذف الهاشتاقات الزائدة، يقص عند آخر استفهام داخل الحد، ويضمن ?/؟ في النهاية."""
+    text = re.sub(r"\s+", " ", re.sub(r"#[\w]+", " ", one_line(text))).strip()
     if len(text) > limit:
-        text = text[:max(limit, 0)].rsplit(" ", 1)[0].rstrip(" ,،;:")
+        head = text[:max(limit, 0)]
+        marks = [m.end() for m in re.finditer(r"[?؟]", head)]
+        text = head[:marks[-1]] if marks else head.rsplit(" ", 1)[0].rstrip(" ,،;:")
     if text and not text.endswith(("?", "؟")):
         text += "؟" if any("؀" <= ch <= "ۿ" for ch in text) else "?"
     return text
@@ -2621,6 +2795,8 @@ def normalize_extras(block: dict, lang: str, safety_risk: bool = False) -> None:
                                                    DESC_MAX_CHARS - (len(note) + 1 if note else 0))
     if note:
         block["post_description"] = f"{block['post_description']} {note}".strip()
+    _pinned = _clamp_description(block.get("pinned_comment") or "", 140)
+    block["pinned_comment"] = _pinned or PINNED_FALLBACK.get(lang, "")
     if lang == "en":
         _title = one_line(block.get("post_title") or "")
         if len(_title) > POST_TITLE_MAX_CHARS:
@@ -2746,10 +2922,10 @@ def validate_result(data: dict, num_parts: int, expected_ids: set[str], history:
             if opener in openers[lang]:
                 errors.append(f"[الجزء {idx} - {lang}] عنوان/بداية post_title مكررة بين الأجزاء: {opener}")
             openers[lang].add(opener)
-            # ---- الوصف: سؤال تفاعلي ضمن الحد (قبل تنبيه السلامة الذي يضيفه النظام) ----
+            # ---- الوصف: لا يُرفض إلا إن كان مفقوداً/شبه فارغ؛ الطول والهاشتاقات وغياب ? يصلحها normalize ----
             desc = one_line(block["post_description"])
-            if len(desc) > DESC_MAX_CHARS or len(desc) < 15 or not re.search(r"[?؟]", desc) or "#" in desc:
-                errors.append(f"[الجزء {idx} - {lang}] post_description: سؤال واحد ≤{DESC_MAX_CHARS} حرفاً بلا هاشتاقات (الحالي {len(desc)})")
+            if len(desc) < 10:
+                errors.append(f"[الجزء {idx} - {lang}] post_description مفقود أو قصير جداً ({len(desc)}): {desc}")
             meta = " ".join([title, desc, *map(str, block["hashtags"])])
             bad = _blocked_word(meta, lang)
             if bad:

@@ -23,6 +23,18 @@ KOKORO_TOP_BOOST = 1.07        # حماس المركز الأول (#1): سرعة
 EDGE_TOP_RATE = "+24%"
 EDGE_TOP_PITCH = "+6Hz"
 DEFAULT_VOICES = {"kokoro_en": "am_michael", "edge_en": "en-US-AndrewNeural", "edge_ar": "ar-EG-ShakirNeural"}
+LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1.5:LRA=11"  # تطبيع ملفات التعليق فقط (لا الفيديو النهائي ولا الموسيقى)
+# تنويع الأداء حسب نوع المقطع (Dynamic Voice Casting) مع إبقاء الافتراضي احتياطياً دائماً
+ENERGETIC_CATS = {"FAIL_FUNNY", "EPIC_REACTION", "SKILL_IMPRESSIVE"}  # حماسي وسريع: رياضة وسقطات
+WARM_CATS = {"CUTE_WHOLESOME", "KID_AND_ANIMAL", "ANIMAL_FUNNY"}      # دافئ ومرح: أطفال وحيوانات
+KOKORO_CAST = {"energetic": "am_puck", "warm": "af_bella"}
+EDGE_CAST = {"en": {"energetic": "en-US-ChristopherNeural", "warm": "en-US-AriaNeural"},
+             "ar": {"energetic": None, "warm": "ar-EG-SalmaNeural"}}
+EDGE_AR_ENERGETIC_RATE = "+22%"    # العربية الحماسية: نفس الصوت الافتراضي بإيقاع أسرع ونبرة أعلى
+EDGE_AR_ENERGETIC_PITCH = "+4Hz"
+def _cast_kind(category) -> str:
+    cat = str(category or "").strip().upper()
+    return "energetic" if cat in ENERGETIC_CATS else "warm" if cat in WARM_CATS else "default"
 
 VOICE_PEAK_DB = -4.0          # بين -6 و -3
 DUCK_LEVEL_DB = -20.0         # ذروة الخلفية أثناء الكلام
@@ -86,34 +98,54 @@ def _kokoro_words(tokens, offset: float) -> list[tuple]:
     return words
 
 
-def _synth_kokoro(text: str, lang: str, raw: Path, boost: bool = False) -> list[tuple]:
+def _synth_kokoro(text: str, lang: str, raw: Path, boost: bool = False, kind: str = "default") -> list[tuple]:
     global _kokoro
     if _kokoro is None:
         from kokoro import KPipeline      # يُحمَّل عند الحاجة فقط: torch ثقيل، والنموذج يُنزَّل أول مرة
         _kokoro = KPipeline(lang_code="a", repo_id=KOKORO_REPO, device="cpu")
-    voice = os.environ.get("KOKORO_VOICE", "").strip() or DEFAULT_VOICES["kokoro_en"]
-    chunks, words, offset = [], [], 0.0
-    for result in _kokoro(text, voice=voice, speed=KOKORO_SPEED * (KOKORO_TOP_BOOST if boost else 1.0)):
-        if result.audio is None:
-            continue
-        chunks.append(np.asarray(result.audio, dtype=np.float32).reshape(-1))
-        words += _kokoro_words(result.tokens, offset)
-        offset += len(chunks[-1]) / KOKORO_RATE
+    default_voice = os.environ.get("KOKORO_VOICE", "").strip() or DEFAULT_VOICES["kokoro_en"]
+    voice = default_voice
+    if kind in KOKORO_CAST:   # صوت النوع (حماسي/دافئ) مع تجاوز اختياري بالبيئة، والافتراضي احتياطياً
+        voice = os.environ.get(f"KOKORO_VOICE_{kind.upper()}", "").strip() or KOKORO_CAST[kind]
+    speed = KOKORO_SPEED * (KOKORO_TOP_BOOST if boost else 1.0)
+    def _run(v: str):
+        chunks, words, offset = [], [], 0.0
+        for result in _kokoro(text, voice=v, speed=speed):
+            if result.audio is None:
+                continue
+            chunks.append(np.asarray(result.audio, dtype=np.float32).reshape(-1))
+            words += _kokoro_words(result.tokens, offset)
+            offset += len(chunks[-1]) / KOKORO_RATE
+        return chunks, words
+    try:
+        chunks, words = _run(voice)
+    except Exception:
+        if voice == default_voice:
+            raise
+        chunks, words = _run(default_voice)
     if not chunks:
         raise RuntimeError("Kokoro لم يُخرج صوتاً")
     _write_wav(raw, np.concatenate(chunks), KOKORO_RATE)
     return words
 
 
-def _synth_edge(text: str, lang: str, raw: Path, boost: bool = False) -> list[tuple]:
+def _synth_edge(text: str, lang: str, raw: Path, boost: bool = False, kind: str = "default") -> list[tuple]:
     import edge_tts
     voice = os.environ.get(f"EDGE_VOICE_{lang.upper()}", "").strip() or DEFAULT_VOICES[f"edge_{lang}"]
+    cast_voice = (EDGE_CAST.get(lang) or {}).get(kind)   # صوت النوع إن وُجد، وإلا الافتراضي
+    if cast_voice:
+        voice = os.environ.get(f"EDGE_VOICE_{lang.upper()}_{kind.upper()}", "").strip() or cast_voice
+    if boost:
+        rate, pitch = EDGE_TOP_RATE, EDGE_TOP_PITCH
+    elif kind == "energetic" and lang == "ar":
+        rate, pitch = EDGE_AR_ENERGETIC_RATE, EDGE_AR_ENERGETIC_PITCH
+    else:
+        rate, pitch = EDGE_RATE, "+0Hz"
     words: list[tuple] = []
 
     async def run() -> None:
         audio = bytearray()
-        async for chunk in edge_tts.Communicate(text, voice, rate=EDGE_TOP_RATE if boost else EDGE_RATE,
-                                                 pitch=EDGE_TOP_PITCH if boost else "+0Hz",
+        async for chunk in edge_tts.Communicate(text, voice, rate=rate, pitch=pitch,
                                                  boundary="WordBoundary").stream():
             if chunk["type"] == "audio":
                 audio.extend(chunk["data"])
@@ -155,7 +187,38 @@ def _align_words(text: str, timed: list[tuple], duration: float) -> list[dict]:
     return [{"text": w, "start": float(a), "end": float(b)} for w, a, b in zip(source, edges, edges[1:])]
 
 
-def finish_voice(raw: Path, out: Path, text: str, timed: list[tuple]) -> dict:
+def _wav_duration(path: Path) -> float:
+    try:
+        with wave.open(str(path), "rb") as fh:
+            return fh.getnframes() / max(1, fh.getframerate())
+    except Exception:
+        return 0.0
+
+
+def _loudnorm_file(path: Path, log=print) -> None:
+    """تطبيع loudnorm (-14 LUFS) لملف التعليق المستقل فقط — لا الفيديو ولا الموسيقى (يبقى الـ Ducking سليماً).
+    عند أي فشل أو تغيّر جوهري في المدة يُبقى الأصل؛ توقيت الكلمات محفوظ (VOICE_LOUDNORM=0 للإلغاء)."""
+    if os.environ.get("VOICE_LOUDNORM", "1").strip().casefold() in ("0", "no", "off", "false"):
+        return
+    before = _wav_duration(path)
+    tmp = path.with_name(path.stem + "_loudnorm.wav")
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-af", LOUDNORM_FILTER,
+                        "-ar", str(RATE), "-c:a", "pcm_s16le", str(tmp)],
+                       check=True, timeout=120, stdin=subprocess.DEVNULL)
+    except Exception as exc:  # noqa: BLE001 - الصوت إضافة اختيارية التطبيع
+        log(f"    ! loudnorm فشل ({path.name}): {type(exc).__name__}؛ يُبقى الصوت كما هو")
+        tmp.unlink(missing_ok=True)
+        return
+    after = _wav_duration(tmp)
+    if before <= 0 or after <= 0 or abs(after - before) > 0.05:
+        log(f"    ! loudnorm غيّر مدة {path.name} ({before:.2f}s -> {after:.2f}s)؛ يُرفض حمايةً لتوقيت الكلمات")
+        tmp.unlink(missing_ok=True)
+        return
+    tmp.replace(path)
+
+
+def finish_voice(raw: Path, out: Path, text: str, timed: list[tuple], log=print) -> dict:
     """قص الصمت من الطرفين + ضغط خفيف + ذروة ثابتة عند VOICE_PEAK_DB، مع إزاحة توقيت الكلمات بنفس القدر."""
     pcm = _decode(raw, 1, _VOICE_CLEAN)[:, 0]
     peak = float(np.abs(pcm).max()) if len(pcm) else 0.0
@@ -187,14 +250,17 @@ def finish_voice(raw: Path, out: Path, text: str, timed: list[tuple]) -> dict:
     pcm[:fade] *= np.linspace(0, 1, fade)
     pcm[-fade:] *= np.linspace(1, 0, fade)
     _write_wav(out, pcm)
+    _loudnorm_file(out, log)   # تطبيع مستوى التعليق فقط قبل الإدراج في القالب
     lead, duration = first / RATE, len(pcm) / RATE
     for w in words:
         w["start"], w["end"] = (min(max(0.0, w[k] - lead), duration) for k in ("start", "end"))
     return {"path": out, "duration": duration, "text": text, "words": words}
 
 
-def synthesize(lines: dict[str, str], lang: str, out_dir: Path, log=print) -> dict[str, dict]:
-    """يولّد كل أسطر اللغة بمحرك واحد (صوت واحد للفيديو كله). فشل المحرك ينقل اللغة كلها إلى البديل."""
+def synthesize(lines: dict[str, str], lang: str, out_dir: Path, log=print,
+               categories: dict[str, str] | None = None) -> dict[str, dict]:
+    """يولّد كل أسطر اللغة بمحرك واحد (الصوت الافتراضي)، مع تنويع أداء اختياري حسب نوع كل مقطع
+    (categories: {المفتاح: فئة المحتوى}) — الافتراضي يبقى احتياطياً دائماً. فشل المحرك ينقل اللغة كلها للبديل."""
     texts = {k: spoken_text(t, lang) for k, t in lines.items()}
     texts = {k: t for k, t in texts.items() if re.search(r"\w", t)}
     if not texts:
@@ -205,8 +271,9 @@ def synthesize(lines: dict[str, str], lang: str, out_dir: Path, log=print) -> di
         raw = out_dir / "_raw.tmp"
         try:
             for key, text in texts.items():
-                timed = engine(text, lang, raw, boost=(key == "1"))   # ذروة الحماس عند المركز الأول
-                result[key] = finish_voice(raw, out_dir / f"voice_{key}.wav", text, timed)
+                kind = _cast_kind((categories or {}).get(str(key)))   # أداء حسب نوع المقطع (حماسي/دافئ/افتراضي)
+                timed = engine(text, lang, raw, boost=(key == "1"), kind=kind)   # ذروة الحماس عند المركز الأول
+                result[key] = finish_voice(raw, out_dir / f"voice_{key}.wav", text, timed, log)
             log(f"    [صوت {lang.upper()}] {len(result)} مقاطع عبر {name}")
             return result
         except Exception as exc:  # noqa: BLE001 - الصوت إضافة: فشله لا يوقف بناء المشروع
