@@ -109,7 +109,7 @@ MAIN_TITLE_FIT_CHARS = 13        # أطول سطر عنوان داخل الفي�
 DESC_MAX_CHARS = 125             # الوصف كله قبل الهاشتاقات
 SAFETY_NOTES = {"en": "Safety note: Do not try to copy the moments in this video.",
                 "ar": "تنبيه السلامة: لا تحاول تقليد اللحظات في هذا الفيديو."}
-PINNED_FALLBACK = {"en": "Be honest: does #2 actually beat #1, or is the crown safe? 👑",
+PINNED_FALLBACK = {"en": "Be honest: does number 2 actually beat number 1, or is the crown safe? 👑",
                    "ar": "بصراحة: هل الثاني يستاهل يتقدم على الأول؟ 👑"}
 ZOOM_END_SEC = 2.5               # التقريب السلس في أول ثوانٍ من كل لقطة
 ZOOM_TO_SCALE = 1.15             # من 100% إلى 115%
@@ -1794,15 +1794,20 @@ def normalize_hashtags(tags: list[str]) -> str:
 def one_line(s: str) -> str:
     return re.sub(r"\s+", " ", str(s)).strip()
 def _main_title_parts(part_data: dict, lang: str) -> tuple[str, str]:
-    """(برتقالي, أبيض) لعنوان الفيديو: يطابق عنوان النشر نفسه بالصفة القوية، لا الموضوع المختصر."""
+    """(برتقالي, أبيض) لعنوان الفيديو: إنجليزياً يطابق عنوان النشر بالصفة القوية؛ عربياً النسخة القصيرة
+    (3-4 كلمات + إيموجي العنوان) لتناسب مساحة القالب، والسؤال الكامل يبقى في Post_Title."""
     block = part_data.get(lang) if isinstance(part_data.get(lang), dict) else {}
     post = one_line(block.get("post_title") or "")
     topic = one_line(part_data.get(f"topic_{lang}") or "")
     if lang == "en":
         white = re.sub(r"^Ranking\s+", "", post, flags=re.IGNORECASE).strip() if post else ""
         return "Ranking", (white or topic)
-    white = re.sub(r"^ترتيب\s+", "", post).strip() if post else ""
-    return "ترتيب", (white or topic)
+    # العربية: الأبيض داخل الفيديو قصير (أول 3-4 كلمات + إيموجي العنوان) ليناسب مساحة القالب؛
+    # السؤال الكامل يبقى في Post_Title وحده.
+    base = re.sub(r"^ترتيب\s+", "", post).strip() if post else topic
+    text_only, emoji = split_label(base) if post else (base, "")
+    short = " ".join(text_only.split()[:4]) or " ".join(topic.split()[:4])
+    return "ترتيب", (f"{short} {emoji}".strip() if emoji else short)
 def build_titles_txt(part_data: dict) -> str:
     lines: list[str] = []
     def section(lang: str, lang_name: str) -> None:
@@ -1823,7 +1828,7 @@ def build_titles_txt(part_data: dict) -> str:
         lines.append(f"Post_Description: {question} {tags}")   # الوصف (≤125 حرفاً incl. تنبيه السلامة) ثم الهاشتاقات
         lines.append(f"Post_Hashtags: {tags}")
         lines.append(f"Post_Keywords: {', '.join(b.get('keywords') or [])}")
-        lines.append(f"Pinned_Comment: {one_line(b.get('pinned_comment') or PINNED_FALLBACK.get(lang, ''))}   # التعليق المثبّت")
+        lines.append(f"Pinned_Comment: {one_line(b.get('pinned_comment') or PINNED_FALLBACK.get(lang, ''))}")
         lines.append(f"=== {lang_name} VOICE SCRIPT ===")
         lines.append(f"Hook_Line: {b.get('hook_line') or HOOK_TEXT[lang]}")
         for n in CLIP_NUMBERS:
@@ -2736,9 +2741,15 @@ def voice_slot(info: dict) -> dict:
     limits = {f"max_words_{lang}": min(VOICE_MAX_WORDS, max(3, int(room * rate)))
               for lang, rate in VOICE_WORDS_PER_SEC.items()}
     return {"speak": speak, **limits}
+_RANK_TOKENS_EN = {"1": "number 1", "2": "number 2", "3": "number 3", "4": "number 4", "5": "number 5"}
+_RANK_TOKENS_AR = {"1": "المركز الأول", "2": "المركز الثاني", "3": "المركز الثالث", "4": "المركز الرابع", "5": "المركز الخامس"}
 def _clamp_description(text: str, limit: int) -> str:
-    """ينظّف الوصف: يحذف الهاشتاقات الزائدة، يقص عند آخر استفهام داخل الحد، ويضمن ?/؟ في النهاية."""
-    text = re.sub(r"\s+", " ", re.sub(r"#[\w]+", " ", one_line(text))).strip()
+    """ينظّف الوصف: يحذف الهاشتاقات النصية الزائدة (دون أرقام المراكز #1-#5 التي تُقرأ كلمات)،
+    يقص عند آخر استفهام داخل الحد، ويضمن ?/؟ في النهاية."""
+    raw = one_line(text)
+    _table = _RANK_TOKENS_AR if any("؀" <= ch <= "ۿ" for ch in raw) else _RANK_TOKENS_EN
+    raw = re.sub(r"#([1-5])\b", lambda m: _table[m.group(1)], raw)
+    text = re.sub(r"\s+", " ", re.sub(r"#[\w]+", " ", raw)).strip()
     if len(text) > limit:
         head = text[:max(limit, 0)]
         marks = [m.end() for m in re.finditer(r"[?؟]", head)]
