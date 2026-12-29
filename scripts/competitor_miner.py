@@ -27,9 +27,30 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO_ROOT / "data" / "master_analysis.json"
 
 
+def _clean_channel_url(url: str) -> str:
+    """ينظف رابط قناة ملصق من المتصفح: يزيل معاملات التتبع (?si=…) والشظايا والشرطة الزائدة، ويوحّد النطاق."""
+    u = (url or "").strip().strip("`'\"")
+    u = u.split("?")[0].split("#")[0].strip().rstrip("/")
+    if not u:
+        return u
+    if u.startswith("@"):
+        return f"https://www.youtube.com/{u}"
+    if u.startswith(("www.", "youtube.com", "m.youtube.com")):
+        return "https://" + u
+    if u.startswith(("http://", "https://")):
+        return u
+    if "/" in u or "." in u:
+        return "https://www.youtube.com/" + u.lstrip("/")
+    return u  # معرّف UC… خام
+
+
 def _videos_url(url: str) -> str:
-    """يحوّل رابط قناة إلى صفحة فيديوهاتها إن لم يكن كذلك أصلاً."""
-    u = url.strip()
+    """يحوّل رابط قناة (بعد تنظيفه) إلى صفحة فيديوهاتها إن لم يكن كذلك أصلاً."""
+    u = _clean_channel_url(url)
+    if u.startswith("UC") and "/" not in u and len(u) >= 20:
+        return f"https://www.youtube.com/channel/{u}/videos"
+    if u.endswith("/shorts"):
+        return u[: -len("/shorts")] + "/videos"
     if "/videos" not in u and any(s in u for s in ("/channel/", "/@", "/c/", "/user/")):
         u = u.rstrip("/") + "/videos"
     return u
@@ -62,6 +83,9 @@ def fetch_flat(url: str, limit: int = 0) -> list[dict]:
     """سحب مسطح (بدون تنزيل) لبيانات فيديوهات القناة عبر yt-dlp."""
     import yt_dlp
     opts = {"extract_flat": True, "quiet": True, "no_warnings": True, "skip_download": True}
+    _ck = _cookies_file()
+    if _ck:
+        opts["cookiefile"] = _ck
     if limit:
         opts["playlistend"] = limit
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -95,6 +119,9 @@ def enrich(rows: list[dict], max_full: int = 25) -> None:
         return
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "skip_download": True, "getcomments": False}
+    _ck = _cookies_file()
+    if _ck:
+        opts["cookiefile"] = _ck
     with yt_dlp.YoutubeDL(opts) as ydl:
         for r in rows[:max_full]:
             try:
@@ -153,17 +180,30 @@ def save_to_master(rows: list[dict], out_path: Path) -> int:
 # ---------------------------------------------------------------------------
 # رادار الترند اللحظي (Viral Velocity) — وضع مستقل لا يمس وضع المنقّب الأصلي
 # ---------------------------------------------------------------------------
+def _cookies_file() -> str:
+    """ملف كوكيز yt-dlp (cookies.txt في scripts/ أو data/) لتجاوز حظر «Sign in to confirm you're not a bot»."""
+    env = os.environ.get("YTDLP_COOKIES", "").strip()
+    candidates = [env] if env else []
+    here = Path(__file__).resolve().parent
+    candidates += [str(here / "cookies.txt"), str(REPO_ROOT / "data" / "cookies.txt"),
+                   str(Path.cwd() / "cookies.txt"), str(Path.cwd() / "data" / "cookies.txt")]
+    for cand in candidates:
+        if cand and Path(cand).is_file():
+            return cand
+    return ""
+
+
 def _shorts_url(url: str) -> str:
-    """يحوّل رابط قناة (أو معرف UC… أو @handle) إلى رابط تبويب Shorts."""
-    u = (url or "").strip()
+    """يحوّل رابط قناة ملصق (أو معرف UC… أو @handle) بعد تنظيفه إلى رابط تبويب Shorts."""
+    u = _clean_channel_url(url)
     if not u:
         return ""
     if u.startswith("UC") and "/" not in u and len(u) >= 20:
         return f"https://www.youtube.com/channel/{u}/shorts"
-    if "/shorts" in u:
+    if u.endswith("/shorts"):
         return u
-    if "/videos" in u:
-        return u.replace("/videos", "/shorts")
+    if u.endswith("/videos"):
+        return u[: -len("/videos")] + "/shorts"
     return u.rstrip("/") + "/shorts"
 
 
@@ -174,6 +214,9 @@ def radar_fetch(channel_url: str, n: int = 30) -> list[dict]:
     rows: list[dict] = []
     opts = {"extract_flat": True, "quiet": True, "no_warnings": True, "skip_download": True,
             "playlist_items": f"1:{n}"}
+    _ck = _cookies_file()
+    if _ck:
+        opts["cookiefile"] = _ck
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(target, download=False)
     for e in (info or {}).get("entries") or []:
@@ -191,7 +234,10 @@ def radar_fetch(channel_url: str, n: int = 30) -> list[dict]:
     missing = [r for r in rows if not r.get("timestamp")]
     if missing:
         try:
-            with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as ydl:
+            _fopts = {"quiet": True, "no_warnings": True, "skip_download": True}
+            if _ck:
+                _fopts["cookiefile"] = _ck
+            with yt_dlp.YoutubeDL(_fopts) as ydl:
                 for r in missing[:n]:
                     try:
                         full = ydl.extract_info(r["video_url"], download=False)

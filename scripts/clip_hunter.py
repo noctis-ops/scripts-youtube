@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -99,10 +100,26 @@ def gemini_verify(topic: str, title: str, topics: dict) -> str:
 # ---------------------------------------------------------------------------
 # الجلب والفحص الفني
 # ---------------------------------------------------------------------------
+def _cookies_file() -> str:
+    """ملف كوكيز yt-dlp (cookies.txt في scripts/ أو data/) لتجاوز حظر «Sign in to confirm you're not a bot»."""
+    env = os.environ.get("YTDLP_COOKIES", "").strip()
+    candidates = [env] if env else []
+    candidates += [str(HERE / "cookies.txt"), str(HERE.parent / "data" / "cookies.txt"),
+                   str(Path.cwd() / "cookies.txt"), str(Path.cwd() / "data" / "cookies.txt")]
+    for cand in candidates:
+        if cand and Path(cand).is_file():
+            return cand
+    return ""
+
+
 def _flat(url: str, limit: int) -> list[dict]:
     import yt_dlp
     opts = {"extract_flat": True, "quiet": True, "no_warnings": True, "skip_download": True,
+            "match_filter": "duration <= 18",  # شورتس فقط قبل التحميل — لا تجميعات طويلة
             "playlistend": limit or None}
+    cookies = _cookies_file()
+    if cookies:
+        opts["cookiefile"] = cookies
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     out = []
@@ -112,11 +129,52 @@ def _flat(url: str, limit: int) -> list[dict]:
     return out
 
 
+def _shorts_query(q: str) -> str:
+    """استعلام بحث مقصور على الشورتس القصيرة (يضيف ‎#shorts‎ إن غابت)."""
+    q = (q or "").strip()
+    return q if "#shorts" in q.casefold() else f"{q} #shorts"
+
+
+_REDDIT_VIDEO_HOSTS = ("v.redd.it", "streamable.com", "gfycat.com", "youtube.com", "youtu.be")
+
+
+def _parse_reddit_children(children: list) -> list[dict]:
+    """يحول أبناء ردود Reddit JSON إلى مرشحين بروابط قابلة لـ yt-dlp (رابط فيديو مباشر أو رابط المنشور)."""
+    out = []
+    for child in children or []:
+        post = (child or {}).get("data") or {}
+        link = str(post.get("url") or "")
+        hosted = next((h for h in _REDDIT_VIDEO_HOSTS if h in link.casefold()), "")
+        if not (post.get("is_video") or post.get("media") or hosted):
+            continue
+        if hosted:
+            watch = link
+        elif post.get("permalink"):
+            watch = "https://www.reddit.com" + post["permalink"]
+        elif link.startswith("http"):
+            watch = link
+        else:
+            continue
+        out.append({"id": post.get("name") or watch, "title": post.get("title") or "",
+                    "url": watch, "tags": []})
+    return out
+
+
+def _reddit_candidates(sub: str, limit: int) -> list[dict]:
+    """يجلب منشورات Reddit عبر JSON API مباشرة (yt-dlp يرفض روابط reddit.com بـ Unsupported URL)."""
+    url = f"https://www.reddit.com/r/{sub}/top.json?t=week&limit={max(1, min(limit, 100))}"
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (compatible; clip-hunter ranking-shorts collector)"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8", "replace"))
+    return _parse_reddit_children((payload.get("data") or {}).get("children") or [])
+
+
 def gather_candidates(cfg_topic: dict, limit: int) -> list[dict]:
     seen: dict[str, dict] = {}
     for q in cfg_topic.get("youtube_queries") or []:
         try:
-            for e in _flat(f"ytsearch{limit}:{q}", limit):
+            for e in _flat(f"ytsearch{limit}:{_shorts_query(q)}", limit):
                 cid = str(e.get("id"))
                 seen.setdefault(cid, {"id": cid, "title": e.get("title") or "",
                                       "url": e.get("url") if str(e.get("url", "")).startswith("http")
@@ -126,10 +184,8 @@ def gather_candidates(cfg_topic: dict, limit: int) -> list[dict]:
             log(f"    ! بحث YouTube فشل ({q}): {type(exc).__name__}")
     for sub in cfg_topic.get("subreddits") or []:
         try:
-            for e in _flat(f"https://www.reddit.com/r/{sub}/top/", limit):
-                url = e.get("url") if str(e.get("url", "")).startswith("http") else ""
-                if url:
-                    seen.setdefault(url, {"id": url, "title": e.get("title") or "", "url": url, "tags": []})
+            for cand in _reddit_candidates(sub, limit):
+                seen.setdefault(cand["id"], cand)
         except Exception as exc:
             log(f"    ! مصدر Reddit فشل (r/{sub}): {type(exc).__name__}")
     return list(seen.values())
@@ -219,8 +275,12 @@ def download(url: str, tmpdir: Path) -> Path | None:
     import yt_dlp
     before = {p.name for p in tmpdir.glob("*")}
     opts = {"quiet": True, "no_warnings": True, "skip_download": False,
-            "format": "best[height<=720][ext=mp4]/best[height<=720]/best",
+            # صيغة مرنة: دمج فيديو+صوت mp4 أولاً ثم أي mp4 ثم الأفضل — بلا «Requested format is not available»
+            "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
             "outtmpl": str(tmpdir / "%(id)s.%(ext)s")}
+    cookies = _cookies_file()
+    if cookies:
+        opts["cookiefile"] = cookies
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.extract_info(url, download=True)
