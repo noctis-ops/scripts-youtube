@@ -1,0 +1,36 @@
+{
+  "min_duration_sec": 4,
+  "max_duration_sec": 15,
+  "min_dimension": 640,
+  "topics": {
+    "Kids_Fails": {
+      "keywords": ["kid", "baby", "toddler", "child", "children", "little boy", "little girl",
+                   "baby laugh", "funny baby", "kid fall", "toddler fail"],
+      "subreddits": ["ChildrenFallingOver", "KidsBeingKids"],
+      "youtube_queries": ["funny kid fails shorts", "baby funny moments shorts", "funny toddler falls shorts"]
+    },
+    "Animals_Funny": {
+      "keywords": ["cat", "dog", "puppy", "kitten", "animal", "pet", "horse", "bird", "monkey",
+                   "funny cat", "funny dog", "animal fail"],
+      "subreddits": ["AnimalsBeingDerps", "aww"],
+      "youtube_queries": ["funny cat videos shorts", "funny dog moments shorts", "animal fails shorts"]
+    },
+    "Pool_Water_Fails": {
+      "keywords": ["pool", "swimming", "water", "dive", "dives", "splash", "pond", "lake swim",
+                   "pool fail", "water fail", "into the pool"],
+      "subreddits": ["ContagiousLaughter"],
+      "youtube_queries": ["pool fails shorts", "funny swimming pool dives", "water fails shorts"]
+    },
+    "Sports_Fails": {
+      "keywords": ["skateboard", "skatepark", "basketball", "football", "soccer", "gym", "workout",
+                   "trampoline", "bike", "bicycle", "sport fail", "skate fail"],
+      "subreddits": ["ContagiousLaughter"],
+      "youtube_queries": ["sports fails shorts", "skateboard fails", "funny gym fails shorts"]
+    },
+    "Epic_Fails": {
+      "keywords": ["fail", "fails", "epic fail", "caught on camera", "try not to laugh"],
+      "subreddits": ["ContagiousLaughter", "funnyvideos"],
+      "youtube_queries": ["epic fails shorts", "funniest fails caught on camera", "try not to laugh fails"]
+    }
+  }
+}
