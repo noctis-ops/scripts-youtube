@@ -2376,7 +2376,33 @@ def _load_learned_rules_block() -> str:
     return ""
 
 
-def build_writer_prompt(num_parts: int, history: dict, recent: list | None = None) -> str:
+def _load_writer_reference_blocks() -> dict:
+    """كتل المراجع الثابتة للكاتب (تُحمّل مرة واحدة وتُشارك بين برومبت الكاش والبرومبت الكامل)."""
+    gold = load_gold_titles(15)
+    return {
+        "gold": "\n".join(f'  {i}. "{t}"' for i, t in enumerate(gold, 1))
+                or "  (no GOLD REPORT file found - rely on the rules below)",
+        "comp": _competitor_title_block(),
+        "principles": load_principles(log) or "(not available)",
+        "learned": _load_learned_rules_block(),
+        "channel": load_channel_skill(log) or "(not available)",
+    }
+def _writer_reference_text(blocks: dict) -> str:
+    """نص المراجع كما يصل النموذج عبر الكاش السياقي — بعنونة أقسام البرومبت نفسها تقريباً."""
+    parts = []
+    if blocks.get("gold"):
+        parts.append("## GOLD REPORT: PROVEN VIRAL TITLES (style reference ONLY)\n" + blocks["gold"])
+    if blocks.get("principles"):
+        parts.append("## HOOK PRINCIPLES (psychology, NOT templates)\n" + blocks["principles"])
+    if blocks.get("learned"):
+        parts.append(blocks["learned"].rstrip())
+    if blocks.get("channel"):
+        parts.append("## CHANNEL SKILL (learn how winning channels talk)\n" + blocks["channel"])
+    if blocks.get("comp"):
+        parts.append(blocks["comp"])
+    return "\n\n".join(p for p in parts if p.strip())
+def build_writer_prompt(num_parts: int, history: dict, recent: list | None = None,
+                        blocks: dict | None = None, with_references: bool = True) -> str:
     mechanics = "\n".join(f"  - {m}" for m in random.sample(MECHANICS, len(MECHANICS)))
     recent_en = ", ".join(history.get("en", [])[-HISTORY_LIMIT:]) or "none"
     recent_ar = ", ".join(history.get("ar", [])[-HISTORY_LIMIT:]) or "none"
@@ -2385,14 +2411,18 @@ def build_writer_prompt(num_parts: int, history: dict, recent: list | None = Non
         for r in (recent or []) if isinstance(r, dict)) or "  (none)"
     cliches_en = ", ".join(CLICHES_EN)
     cliches_ar = ", ".join(CLICHES_AR)
-    gold = load_gold_titles(15)
-    gold_block = "\n".join(f'  {i}. "{t}"' for i, t in enumerate(gold, 1)) \
-        or "  (no GOLD REPORT file found - rely on the rules below)"
     cat_hints = "\n".join(f"  {k}: {v}" for k, v in CATEGORY_HASHTAG_HINTS.items())
-    comp_block = _competitor_title_block()
-    principles = load_principles(log) or "(not available)"
-    learned_block = _load_learned_rules_block()
-    channel_skill = load_channel_skill(log) or "(not available)"
+    if blocks is None:
+        blocks = _load_writer_reference_blocks()
+    gold_block, comp_block = blocks["gold"], blocks["comp"]
+    principles, learned_block, channel_skill = blocks["principles"], blocks["learned"], blocks["channel"]
+    if not with_references:
+        # المراجع محمّلة في كاش Gemini السياقي: تُستبدل بنصوص إحالة قصيرة فلا تُرسل مرتين
+        gold_block = "  (reference titles loaded from the Gemini context cache - treat them as present here)"
+        principles = "(hook principles loaded from the Gemini context cache - treat them as present here)"
+        learned_block = ""
+        channel_skill = "(channel data loaded from the Gemini context cache - treat it as present here)"
+        comp_block = "(competitor title statistics loaded from the Gemini context cache - treat them as present here)"
     return f"""You are the Head Writer of "Crown Chaos", a channel specialized EXCLUSIVELY in fast comedy rankings
 ("Ranking Funniest..." Shorts): funny moments of every kind - kids, animals, sports, fails and everyday chaos.
 Every topic, title, criterion and line you write must fit that single identity; never frame a part as
@@ -2967,8 +2997,21 @@ def _openrouter_json(system: str, contents: list, stage: str = "كتابة ال�
     if not text:
         raise ValueError("رد فارغ من OpenRouter")
     return parse_json(text)
-def _writer_generate(client, types, system: str, contents: list, extra: list) -> dict:
-    """Gemini أولاً بكل نماذجه؛ وعند نفاد الحصة يأتي Gemma عبر OpenRouter في النهاية فقط."""
+def _writer_generate(client, types, system: str, contents: list, extra: list,
+                     cache_name: str = "", cached_model: str = "", cached_system: str = "") -> dict:
+    """Gemini أولاً بكل نماذجه؛ وعند نفاد الحصة يأتي Gemma عبر OpenRouter في النهاية فقط.
+    إن توفّر كاش سياقي صالح يُجرّب أولاً بنموذجه وحده مع البرومبت المختصر؛
+    أي فشل فيه يرجع فوراً للمسار الكامل المعتاد (fail-soft بالكامل)."""
+    if cache_name and cached_model and cached_system:
+        try:
+            return generate_json_with_fallback(
+                client, [cached_model], contents + extra,
+                lambda m: types.GenerateContentConfig(
+                    system_instruction=cached_system, response_mime_type="application/json",
+                    temperature=_temp_for(m, 1.0), cached_content=cache_name),
+                "كتابة النصوص (كاش)")
+        except Exception as exc:  # noqa: BLE001
+            log(f"    ! توليد الكاش فشل ({str(exc)[:120]}) -> الوضع القياسي الكامل")
     try:
         return generate_json_with_fallback(
             client, get_writer_models(), contents + extra,
@@ -3096,13 +3139,24 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
     expected_ids = {cid for p in analysis["parts"] for cid in p["ranking_order"].values()}
     history = load_label_history()
     recent = load_recent_scripts()
-    system = build_writer_prompt(num_parts, history, recent)
+    blocks = _load_writer_reference_blocks()
+    system = build_writer_prompt(num_parts, history, recent, blocks=blocks)
+    # كاش Gemini السياقي (اختياري وfail-soft): إن نجح تُبنى نسخة مختصرة من البرومبت بلا المراجع
+    cache_name, cached_system = "", ""
+    try:
+        import cache_module as _cache_mod
+        cache_name = _cache_mod.ensure_cache(client, get_writer_models()[0], _writer_reference_text(blocks))
+    except Exception:
+        cache_name = ""
+    if cache_name:
+        cached_system = build_writer_prompt(num_parts, history, recent, blocks=blocks, with_references=False)
     contents = [_writer_input(analysis), "Write the JSON now, exactly as specified."]
     models = get_writer_models()
     feedback = ""
     for attempt in range(1, GENERATION_ATTEMPTS + 1):
         extra = [f"Fix these problems from your previous answer: {feedback}"] if feedback else []
-        data = _writer_generate(client, types, system, contents, extra)
+        data = _writer_generate(client, types, system, contents, extra,
+                                cache_name, get_writer_models()[0], cached_system)
         wparts = data.get("parts")
         if not isinstance(wparts, list) or len(wparts) != num_parts or not all(isinstance(p, dict) for p in wparts):
             errors = [f"عدد الأجزاء يجب أن يكون {num_parts} وبنية كل جزء كائن JSON"]

@@ -2,3 +2,4 @@ __pycache__/
 scripts/learned_rules.json
 scripts/hunter_seen.json
 data/trend_brief.json
+scripts/.gemini_cache_state.json
