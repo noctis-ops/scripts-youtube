@@ -69,7 +69,7 @@ CATEGORY_HASHTAG_HINTS = {
     "KIDS_FAMILY": "#kids #family",
     "ANIMAL": "#animals #funnyanimals",
 }
-MIN_QUALITY_SCORE = 70
+MIN_QUALITY_SCORE = 0   # بوابة الجودة ملغاة: المستخدم يختار المقاطع الخمسة بنفسه فلا يُستبعد أي مقطع (ارفعها يدوياً لإعادة التفعيل)
 REJECTED_DIRNAME = "_Rejected"
 ORIGINALS_DIRNAME = "_Originals"   # أصول المقاطع المستخدمة، حتى لا يعاد استخدامها في التشغيل التالي
 
