@@ -288,11 +288,12 @@ def build_hook_teaser(part_folder: Path, peak_hint: float | None,
             ev = hint + 0.5 if math.isfinite(hint) and 0 < hint <= clip_sec else None
         except (TypeError, ValueError):
             ev = None
-    if ev is None or ev >= clip_sec - 1.2:
-        anchor_end, anchor_src = clip_sec, "slowmo-tail"
-    else:
-        anchor_end, anchor_src = min(ev, clip_sec), "slowmo-event"
-    start = max(0.0, anchor_end - span)
+    # نفس نافذة إعادة المركز الأول حرفياً عبر _replay_plan — مصدر حقيقة واحد للطرفين فلا يفترقان أبداً
+    _near_end = ev is None or ev >= clip_sec - 1.2
+    _on, _start_us = _replay_plan(1, int(round(clip_sec * 1_000_000)), ev)
+    start = _start_us / 1_000_000
+    anchor_end = start + span
+    anchor_src = "slowmo-tail" if _near_end else "slowmo-event"
     out.unlink(missing_ok=True)
     if _render_slowmo_hook(clip1, out, start, span) and _hook_is_valid(out):
         if part is not None:
@@ -601,6 +602,20 @@ def _warn_missing_media(draft: dict) -> None:
              for m in draft["materials"].get(cat) or []}
     for path in sorted(x for x in paths if x and not x.startswith("##") and not Path(x).exists()):
         log(f"    ! ملف يستخدمه القالب غير موجود (سيظهر Media Not Found في CapCut): {path}")
+def _replay_plan(rank: int, dur_us: int, ev) -> tuple[bool, int]:
+    """خطة الإعادة البطيئة لمركز واحد: (تُصنع الإعادة؟, بداية نافذة المصدر بالميكروثانية).
+    #5–#2 كما هي تماماً: ذيل الملف فقط إن كان الحدث قريباً من النهاية (near_end).
+    #1 إجبارياً دائماً: ذيل الملف إن كان الحدث قرب النهاية، وإلا نافذة 0.8s تنتهي عند لحظة الحدث
+    [event−0.8s : event] — وهي نافذة الهوك الافتتاحي نفسها في build_hook_teaser فيتطابق الطرفان دائماً."""
+    min_dur = REPLAY_SRC_US if rank == 1 else REPLAY_SRC_US + 500_000
+    if dur_us <= min_dur:
+        return False, max(0, dur_us - REPLAY_SRC_US)
+    near_end = ev is None or ev >= dur_us / 1_000_000 - 1.2
+    if rank == 1 and not near_end:
+        return True, max(0, int(ev * 1_000_000) - REPLAY_SRC_US)
+    return near_end or rank == 1, dur_us - REPLAY_SRC_US
+
+
 def build_capcut_project(
     template_dir: Path,
     project_name: str,
@@ -651,11 +666,13 @@ def build_capcut_project(
 
     events = part_data.get("event_sec") or {}
     replay_us: dict[int, int] = {}
+    replay_src_start: dict[int, int] = {}
     for rank in CLIP_NUMBERS:
         dur = clip_specs[rank][0]
         ev = events.get(rank, events.get(str(rank)))
-        near_end = ev is None or ev >= dur / 1e6 - 1.2
-        replay_us[rank] = REPLAY_US if dur > REPLAY_SRC_US + 500_000 and near_end else 0
+        _on, _start = _replay_plan(rank, dur, ev)
+        replay_us[rank] = REPLAY_US if _on else 0
+        replay_src_start[rank] = _start
     clip_windows: dict[int, tuple[int, int]] = {}
     cursor = lead
     for rank in CLIP_NUMBERS:
@@ -748,14 +765,15 @@ def build_capcut_project(
                     first_clip_seg = seg
             t_pos += dur
             if replay_us.get(rank) and clip_seg_idx < len(segs):
-                # إعادة خاطفة بطيئة لآخر 0.8 ثانية بتقريب على مركز الحركة
+                # إعادة خاطفة بطيئة (نافذة _replay_plan؛ للمركز الأول قد تنتهي عند لحظة الحدث لا ذيل الملف) بتقريب على مركز الحركة
                 r_seg = _clone_segment(draft, seg)
                 r_seg["speed"] = REPLAY_SPEED
                 for _ref in r_seg.get("extra_material_refs") or []:
                     for _sp in draft["materials"].get("speeds") or []:
                         if _sp.get("id") == _ref:
                             _sp["speed"] = REPLAY_SPEED
-                r_seg["source_timerange"] = {"start": dur - REPLAY_SRC_US, "duration": REPLAY_SRC_US}
+                r_seg["source_timerange"] = {"start": replay_src_start.get(rank, dur - REPLAY_SRC_US),
+                                             "duration": REPLAY_SRC_US}
                 r_seg["target_timerange"] = {"start": t_pos, "duration": REPLAY_US}
                 r_seg["common_keyframes"] = _zoom_keyframes(REPLAY_US, 1.15, 1.30, end_us=REPLAY_US)
                 new_segs.append(r_seg)
