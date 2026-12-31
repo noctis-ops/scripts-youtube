@@ -73,14 +73,10 @@ MIN_QUALITY_SCORE = 70
 REJECTED_DIRNAME = "_Rejected"
 ORIGINALS_DIRNAME = "_Originals"   # أصول المقاطع المستخدمة، حتى لا يعاد استخدامها في التشغيل التالي
 
-HOOK_DURATION_SEC = 2.0
-HOOK_PRE_PEAK_SEC = 0.2          # ينتهي الهوك قبل الذروة بـ 0.2ث (لا نكشف الانفجار)
-HOOK_MAX_LATER_SHIFT = 0.     # أقصى تأخير عن تقدير Gemini (الأخطر: يكشف المفاجأة)
-HOOK_MAX_EARLIER_SHIFT = 1.5   # أقصى تقديم عن تقدير Gemini
 HOOK_FILENAME = "hook_teaser.mp4"
 HOOK_TEXT = {"en": "Wait for #1 👀", "ar": "انتظر المركز الأول 👀"}
-HOOK_COUNTDOWN_SPLIT = (0.42, 0.33, 0.25)   # حصص 3 و2 و1 من مدة الهوك (عد متسارع)
-HOOK_EVENT_SPAN_SEC = 1.5        # مدة الحدث بعد بدايته؛ لقطة رد الفعل يجب ألا تلامسها
+# الهوك الآن = لقطة الإعادة البطيئة نفسها (آخر 0.8s من #1 بسرعة 0.75x ≈1.07s)؛ انظر build_hook_teaser
+# الثوابت المرجعية: REPLAY_SRC_US / REPLAY_SPEED / REPLAY_US (أدناه)
 HOOK_LINE_MAX_WORDS = 4
 WHOOSH_FILENAME = "whoosh.mp3"   # داخل _Templates
 
@@ -227,32 +223,30 @@ def compress_video_for_ai(src_path: Path, temp_dir: Path, index: int) -> Path:
         pass
     return src_path
 # ---------------------------------------------------------------------------
-# وحدة الهوك (hook_module + قص احتياطي عبر ffmpeg)
+# وحدة الهوك البطيء (لقطة الإعادة البطيئة من 1.mp4 بسرعة 0.75x)
 # ---------------------------------------------------------------------------
-def _call_flex(fn, *args, **kwargs):
-    """يستدعي fn ويمرّر فقط الوسائط المسماة التي يقبلها توقيعها."""
+def _render_slowmo_hook(src: Path, out: Path, start: float, span: float) -> bool:
+    """يقصّ span ثانية من src ويبطئها بسرعة الإعادة البطيئة (0.75x) بصيغة 1080x1920@60.
+    الهوك = لقطة الإعادة نفسها: نفس النافذة والسرعة، فيُفتح الفيديو على وجه الصدمة."""
+    if span <= 0 or not shutil.which("ffmpeg"):
+        return False
+    has_audio = False
     try:
-        params = inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return fn(*args, **kwargs)
-    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        return fn(*args, **kwargs)
-    return fn(*args, **{k: v for k, v in kwargs.items() if k in params})
-def _cut_hook_ffmpeg(src: Path, out: Path, peak_sec: float) -> bool:
-    """قص احتياطي: 2ث تنتهي قبل الذروة بـ0.2ث، بصيغة 1080x1920@60."""
-    end = peak_sec - HOOK_PRE_PEAK_SEC
-    start = max(0.0, end - HOOK_DURATION_SEC)
-    length = end - start
-    if length < 1.0:
-        log("    ! الذروة مبكرة جداً في #1؛ لا مساحة كافية لهوك بدون كشف الانفجار.")
-        return False
-    if not shutil.which("ffmpeg"):
-        return False
-    cmd = ["ffmpeg", "-y", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{length:.3f}",
+        p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                            "-show_entries", "stream=index", "-of", "csv=p=0", str(src)],
+                           capture_output=True, text=True, timeout=25)
+        has_audio = p.returncode == 0 and bool(p.stdout.strip())
+    except Exception:
+        has_audio = False
+    # -t قبل -i عمداً: يحدّ مصدر القراءة بـspan قبل إبطاء setpts (لو بقي بعد -i لحدّ المخرج المُبطأ وقصّ ذيل اللقطة)
+    cmd = ["ffmpeg", "-y", "-ss", f"{start:.3f}", "-t", f"{span:.3f}", "-i", str(src),
            "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,"
-                  "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=60",
-           "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
-           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(out)]
+                  "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=60,"
+                  f"setpts={1.0 / REPLAY_SPEED:.6f}*PTS",
+           "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p"]
+    cmd += (["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-af", f"atempo={REPLAY_SPEED}"]
+            if has_audio else ["-an"])
+    cmd += [str(out)]
     try:
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         return out.is_file() and out.stat().st_size > 0
@@ -260,10 +254,13 @@ def _cut_hook_ffmpeg(src: Path, out: Path, peak_sec: float) -> bool:
         return False
 def _hook_is_valid(path: Path) -> bool:
     probe = _read_mp4_probe(path)
-    return bool(probe and 1.0 <= probe["duration"] <= HOOK_DURATION_SEC + 0.6)
+    return bool(probe and 1.0 <= probe["duration"] <= REPLAY_US / 1_000_000 + 0.6)
 def build_hook_teaser(part_folder: Path, peak_hint: float | None,
                       part: dict | None = None) -> Path | None:
-    """يولّد hook_teaser.mp4 من 1.mp4 ويحدّث part بالذروة النهائية. None = بدون هوك."""
+    """يولّد hook_teaser.mp4 = لقطة الإعادة البطيئة نفسها من 1.mp4 (نافذة 0.8s بسرعة 0.75x ≈1.07s).
+    المرساة: نهاية الملف إن كان الحدث قريباً من النهاية (near_end)، وإلا لحظة الحدث نفسها
+    [event−0.8s : event] كي لا يلتقط ذيلاً فارغاً. None = بدون هوك.
+    بقية خط التجميع (lead/العدّاد النصي/ذيل الـLoop) لا يتغير ويعمل على الملف الناتج كما هو."""
     clip1 = part_folder / "1.mp4"
     out = part_folder / HOOK_FILENAME
     if not clip1.is_file():
@@ -271,102 +268,42 @@ def build_hook_teaser(part_folder: Path, peak_hint: float | None,
     if not shutil.which("ffprobe"):
         log("    ! ffprobe غير موجود؛ تخطّي الهوك.")
         return None
-
-    # نحفظ تقدير Gemini الخام مرة واحدة حتى لا يتحول المدقَّق إلى "تقدير" عند إعادة الاستدعاء
     if part is not None:
         peak_hint = part.setdefault("hook_peak_gemini", peak_hint)
 
     clip_sec = get_video_info(clip1)[0] / 1_000_000
+    span = REPLAY_SRC_US / 1_000_000
+    # لحظة الحدث من تحليل المحلل (event_sec[1])، وإلا من تقدير الذروة +0.5s كما في event_second
+    events = (part or {}).get("event_sec") or {}
+    ev = events.get(1, events.get("1"))
     try:
-        peak_hint = float(peak_hint)  # type: ignore[arg-type]
-        if not math.isfinite(peak_hint):
-            peak_hint = None
+        ev = float(ev) if ev is not None else None
+        if ev is not None and not math.isfinite(ev):
+            ev = None
     except (TypeError, ValueError):
-        peak_hint = None
-    if peak_hint is None or not 0 < peak_hint <= clip_sec:
-        peak_hint = clip_sec * 0.6
-        log(f"    ! peak_timestamp_sec غير صالح؛ استُخدم تقدير {peak_hint:.1f}s")
-
-    # Reaction Before Action: لقطة رد فعل لا تكشف السبب، بشرط ألا تتقاطع مع لحظة الحدث نفسها
-    reaction = part.get("hook_reaction_sec") if part is not None else None
-    if reaction is not None:
-        r_end = reaction + HOOK_DURATION_SEC
-        if reaction + 1.0 > clip_sec or (r_end > peak_hint and reaction < peak_hint + HOOK_EVENT_SPAN_SEC):
-            log(f"    [Hook] لقطة رد الفعل عند {reaction:.1f}s قد تكشف الحدث؛ نستخدم لقطات ما قبل الذروة.")
-        elif _cut_hook_ffmpeg(clip1, out, r_end + HOOK_PRE_PEAK_SEC) and _hook_is_valid(out):
-            part.update(hook_peak_sec=round(peak_hint, 2), hook_peak_source=f"reaction@{reaction:.2f}s")
-            log(f"    [Hook] رد الفعل قبل الفعل: {HOOK_FILENAME} من {reaction:.2f}s")
-            return out
-
-    peak, source, conf = peak_hint, "gemini", "low"
-
-    def _record():
-        if part is not None:
-            part["hook_peak_sec"] = round(peak, 2)
-            part["hook_peak_source"] = f"{source}/{conf}"
-
-    hook_mod = None
-    try:
-        script_dir = str(Path(__file__).resolve().parent)
-        if script_dir not in sys.path:
-            sys.path.insert(0, script_dir)
-        import hook_module as hook_mod  # type: ignore
-    except ImportError:
-        log("    ! hook_module غير موجود؛ سيُستخدم القص الاحتياطي عبر ffmpeg.")
-
-    if hook_mod is not None:
+        ev = None
+    if ev is None and peak_hint is not None:
         try:
-            if hasattr(hook_mod, "refine_peak_ex"):
-                info = hook_mod.refine_peak_ex(clip1, peak_hint)
-                refined = float(info["peak"])
-                source, conf = info["source"], info["confidence"]
-            else:
-                refined = float(_call_flex(hook_mod.refine_peak, str(clip1), peak_hint))
-                source, conf = "legacy", "low"
-
-            if 0 < refined <= clip_sec:
-                lo = max(0.05, peak_hint - HOOK_MAX_EARLIER_SHIFT)
-                hi = min(clip_sec, peak_hint + HOOK_MAX_LATER_SHIFT)
-                peak = min(max(refined, lo), hi)
-                clamped = " (مُقيَّد)" if abs(peak - refined) > 1e-6 else ""
-                log(f"    🎯 الذروة: Gemini={peak_hint:.2f}s → خام {refined:.2f}s "
-                    f"[{source}, ثقة {conf}] → معتمد {peak:.2f}s{clamped}")
-                if abs(peak - refined) > 1e-6:
-                    source += "+clamp"
-
-            else:
-                log(f"    ! الذروة المدققة {refined:.2f}s خارج المقطع؛ نعتمد تقدير Gemini.")
-                source, conf = "gemini", "low"
-        except Exception as exc:  # noqa: BLE001
-            log(f"    ! تدقيق الذروة فشل ({str(exc)[:100]}) -> تقدير Gemini.")
-            source, conf = "gemini", "low"
-
-        _record()
-        try:
-            out.unlink(missing_ok=True)
-            hook_mod.make_hook(clip1, peak, out,
-                               length=HOOK_DURATION_SEC, stop_before=HOOK_PRE_PEAK_SEC)
-        except ValueError as exc:
-            # ذروة مبكرة: لا لقطات كافية قبلها. نتخطى الهوك ولا نقص احتياطياً
-            log(f"    ! {exc}؛ يُبنى المشروع بدون هوك.")
-            if part is not None:
-                part["hook_peak_source"] += "/no-hook"
-            return None
-        except Exception as exc:  # noqa: BLE001
-            log(f"    ! make_hook فشل ({str(exc)[:100]}) -> قص احتياطي.")
+            hint = float(peak_hint)
+            ev = hint + 0.5 if math.isfinite(hint) and 0 < hint <= clip_sec else None
+        except (TypeError, ValueError):
+            ev = None
+    if ev is None or ev >= clip_sec - 1.2:
+        anchor_end, anchor_src = clip_sec, "slowmo-tail"
     else:
-        _record()
-
-    if out.is_file() and _hook_is_valid(out):
-        log(f"    [Hook] تم توليد {HOOK_FILENAME} (الذروة ≈ {peak:.2f}s)")
+        anchor_end, anchor_src = min(ev, clip_sec), "slowmo-event"
+    start = max(0.0, anchor_end - span)
+    out.unlink(missing_ok=True)
+    if _render_slowmo_hook(clip1, out, start, span) and _hook_is_valid(out):
+        if part is not None:
+            part.update(hook_peak_sec=round(anchor_end, 2),
+                        hook_peak_source=f"{anchor_src}@{anchor_end:.2f}s")
+        log(f"    [Hook] هوك بطيء ({anchor_src}): {start:.2f}s → {anchor_end:.2f}s من 1.mp4 بسرعة {REPLAY_SPEED}x (نفس لقطة الإعادة)")
         return out
     out.unlink(missing_ok=True)
-    if _cut_hook_ffmpeg(clip1, out, peak) and _hook_is_valid(out):
-        log(f"    [Hook] تم توليد {HOOK_FILENAME} عبر ffmpeg (الذروة ≈ {peak:.2f}s)")
-        return out
-    out.unlink(missing_ok=True)
-    log("    ! تعذّر توليد الهوك؛ سيُبنى المشروع بدونه.")
+    log("    ! تعذّر توليد الهوك البطيء؛ سيُبنى المشروع بدونه.")
     return None
+
 # ---------------------------------------------------------------------------
 # محرك بناء مشاريع CapCut (ضبط التايم لاين والألوان والنصوص رياضياً)
 # ---------------------------------------------------------------------------
@@ -864,7 +801,7 @@ def build_capcut_project(
                 hook_seg["material_id"] = hook_mat["id"]
                 hook_seg["source_timerange"] = {"start": 0, "duration": hook_dur}
                 hook_seg["target_timerange"] = {"start": 0, "duration": hook_dur}
-                hook_seg["common_keyframes"] = _zoom_keyframes(hook_dur)
+                hook_seg["common_keyframes"] = _zoom_keyframes(hook_dur, 1.15, 1.30, end_us=hook_dur)  # نفس تقريب الإعادة البطيئة
                 hook_mat.update(path=str(hook_path.resolve()).replace("\\", "/"),  # type: ignore[union-attr]
                                 material_name=hook_path.name,  # type: ignore[union-attr]
                                 duration=hook_dur, width=hook_w, height=hook_h)
@@ -931,24 +868,22 @@ def build_capcut_project(
     if hook_inserted and text_tracks:
         base = hook_text_track or (text_tracks[2] if len(text_tracks) > 2 else text_tracks[-1])
         if base["segments"]:
-            # Countdown Tension: ثلاث محطات متسارعة 3 -> 2 -> 1، ثم الفاصل الأسود؛ والنتيجة لا تظهر هنا
+            # الهوك البطيء خاطف (~1.07s): سطر الهوك وحده فوق لقطة الصدمة — بلا عدّاد 3-2-1
+            # حتى لا يتشتت المشاهد عن وجه/لقطة الذروة (القائمة الجانبية تبقى فارغة فوقه كالمعتاد)
             src_seg = base["segments"][0]
             hook_line = part_data[lang].get("hook_line") or HOOK_TEXT[lang]
-            bounds = [round(hook_dur * sum(HOOK_COUNTDOWN_SPLIT[:i])) for i in range(3)] + [hook_dur]
-            count_segs = []
-            for i, digit in enumerate((3, 2, 1)):
-                t_mat = _clone_material(draft, "texts", src_seg["material_id"])
-                if not t_mat:
-                    break
+            hook_segs = []
+            t_mat = _clone_material(draft, "texts", src_seg["material_id"])
+            if t_mat:
                 t_seg = _clone_segment(draft, src_seg)
                 t_seg["material_id"] = t_mat["id"]
-                t_seg["target_timerange"] = {"start": bounds[i], "duration": bounds[i + 1] - bounds[i]}
-                update_capcut_rich_text(t_mat, f"{hook_line}\n{digit}", is_main_title=False)
-                count_segs.append(t_seg)
-            if count_segs and hook_text_track:
-                hook_text_track["segments"] = count_segs
-            elif count_segs:
-                draft["tracks"].append(_new_track_like(base, count_segs))
+                t_seg["target_timerange"] = {"start": 0, "duration": hook_dur}
+                update_capcut_rich_text(t_mat, hook_line, is_main_title=False)
+                hook_segs.append(t_seg)
+            if hook_segs and hook_text_track:
+                hook_text_track["segments"] = hook_segs
+            elif hook_segs:
+                draft["tracks"].append(_new_track_like(base, hook_segs))
     elif hook_text_track:                              # لا هوك في هذا الجزء: لا يبقى نصه القديم
         draft["tracks"].remove(hook_text_track)
 
