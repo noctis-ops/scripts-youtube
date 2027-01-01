@@ -1,1 +1,13 @@
 google-genai>=1.0.0
+numpy
+edge-tts>=7.2.0
+# Kokoro لا يدعم Python 3.13 بعد؛ على الإصدارات الأحدث يستخدم السكربت edge-tts للإنجليزية تلقائياً
+kokoro>=0.9.4; python_version < "3.13"
+# torch 2.16 حذف torch.jit.script الذي تحتاجه Kokoro، فيفشل تحميلها
+torch<2.16; python_version < "3.13"
+# أداة تحليل المنافسين عند الطلب (scripts/competitor_miner.py) — بلا مفتاح API
+yt-dlp>=2024.10.0
+pandas>=2.0
+# عقل التحليلات (scripts/analytics_brain.py) وضع API اختياري — بلا هذه المكتبات يعمل وضع CSV وحده
+# google-api-python-client
+# google-auth
