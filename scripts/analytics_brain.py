@@ -14,6 +14,7 @@
     python scripts/analytics_brain.py                 # أحدث CSV في data/
     python scripts/analytics_brain.py --csv data/studio_export.csv
     python scripts/analytics_brain.py --api --days 90 # حساب خدمة: YT_ANALYTICS_CREDENTIALS + YT_CHANNEL_ID
+GEMINI_API_KEY يُقرأ تلقائياً من scripts/.env (نفس آلية ranking_titler.py) — لا حاجة لتعريفه يدوياً.
 """
 from __future__ import annotations
 
@@ -36,6 +37,25 @@ CONTEXT_CANDIDATES = [HERE / "recent_scripts.json", REPO_ROOT / "data" / "recent
 
 def log(msg: str) -> None:
     print(msg, flush=True)
+
+
+def load_dotenv_file(paths: list | None = None) -> None:
+    """يقرأ .env تلقائياً بنفس آلية ranking_titler.load_dotenv_file (setdefault: لا يطغى على البيئة الحقيقية).
+    الافتراضي: scripts/.env ثم جذر المستودع .env — فيكفي تعريف GEMINI_API_KEY مرة واحدة ليعملا معاً."""
+    candidates = paths or [HERE / ".env", REPO_ROOT / ".env"]
+    for env_path in candidates:
+        try:
+            env_path = Path(env_path)
+            if not env_path.is_file():
+                continue
+            for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        except Exception:
+            continue
 
 
 # ---------------------------------------------------------------------------
@@ -301,6 +321,7 @@ def infer_rules_gemini(prompt: str) -> list[str]:
 
 # ---------------------------------------------------------------------------
 def main() -> None:
+    load_dotenv_file()
     ap = argparse.ArgumentParser(description="تعلم قواعد الاحتفاظ من أداء القناة الحقيقي إلى learned_rules.json")
     ap.add_argument("--csv", default="", help="مسار ملف YouTube Studio CSV (الافتراضي: أحدث CSV في data/)")
     ap.add_argument("--api", action="store_true", help="السحب عبر YouTube Analytics API (حساب خدمة)")

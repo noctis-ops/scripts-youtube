@@ -1785,6 +1785,8 @@ def build_titles_txt(part_data: dict) -> str:
         lines.append(f"Post_Hashtags: {tags}")
         lines.append(f"Post_Keywords: {', '.join(b.get('keywords') or [])}")
         lines.append(f"Pinned_Comment: {one_line(b.get('pinned_comment') or PINNED_FALLBACK.get(lang, ''))}")
+        for _seo_line in b.get("_seo_report") or []:
+            lines.append(_seo_line)
         lines.append(f"=== {lang_name} VOICE SCRIPT ===")
         lines.append(f"Hook_Line: {b.get('hook_line') or HOOK_TEXT[lang]}")
         for n in CLIP_NUMBERS:
@@ -2837,6 +2839,162 @@ def normalize_extras(block: dict, lang: str, safety_risk: bool = False) -> None:
     empty += [f"ranking_reason {n}" for n, v in block["ranking_notes"].items() if not v["ranking_reason"]]
     if empty:
         log(f"    ! [{lang}] حقول ناقصة أو مخالفة تُركت فارغة: {', '.join(empty)}")
+# ---------------------------------------------------------------------------
+# مدقق SEO والعلامات (SEO & Tags Auditor) — fail-soft بالكامل، لا يكسر أي خط إنتاج
+# ---------------------------------------------------------------------------
+SEO_KEYWORDS_MIN_CHARS = 220
+SEO_KEYWORDS_IDEAL_LO, SEO_KEYWORDS_IDEAL_HI = 240, 320
+SEO_KEYWORDS_MIN_COUNT = 10
+
+def _topic_terms(topic: str) -> list[str]:
+    return [w for w in re.findall(r"[^\W_]+", str(topic or "").casefold(), flags=re.UNICODE) if len(w) >= 2]
+
+def seo_audit(block: dict, topic: str, lang: str) -> tuple[int, list[str], dict]:
+    """يقيّم بيانات نشر لغةٍ واحدة (SEO Score 0-100) مع نصائح فورية. نقية وقابلة للاختبار دون شبكة.
+    الأوزان: طول/عدد الكلمات المفتاحية 35، تطابق الموضوع (عنوان/وصف/أول علامتين) 30،
+    العنوان 20، الوصف والوسوم الثابتة 15."""
+    block = block if isinstance(block, dict) else {}
+    title = one_line(block.get("post_title") or "")
+    desc = one_line(block.get("post_description") or "")
+    kws = [one_line(str(k)) for k in (block.get("keywords") or []) if one_line(str(k))]
+    chars, count = len(", ".join(kws)), len(kws)
+    tags = [one_line(str(t)).lstrip("#").casefold() for t in (block.get("hashtags") or []) if one_line(str(t))]
+    terms = _topic_terms(topic)
+    tips: list[str] = []
+    score = 0.0
+    if SEO_KEYWORDS_IDEAL_LO <= chars <= SEO_KEYWORDS_IDEAL_HI and count >= SEO_KEYWORDS_MIN_COUNT:
+        score += 35
+    elif chars >= SEO_KEYWORDS_MIN_CHARS and count >= SEO_KEYWORDS_MIN_COUNT:
+        score += 30 if chars <= KEYWORDS_MAX_CHARS else 22
+    elif chars >= 150:
+        score += 16
+    elif chars > 0:
+        score += 7
+    if chars < SEO_KEYWORDS_MIN_CHARS:
+        tips.append(f"طول العلامات {chars} حرفاً — وسّع الكلمات المفتاحية إلى 240–320 حرفاً")
+    elif chars > SEO_KEYWORDS_IDEAL_HI:
+        tips.append(f"طول العلامات {chars} حرفاً فوق النطاق المثالي 240–320")
+    if count < SEO_KEYWORDS_MIN_COUNT:
+        tips.append(f"عدد الكلمات المفتاحية {count} — المستهدف ≥10")
+    title_l, desc_l = title.casefold(), desc.casefold()
+    if terms and any(t in title_l for t in terms):
+        score += 12
+    elif terms:
+        tips.append("أدخل كلمة موضوع الفيديو في العنوان")
+    if terms and any(t in desc_l for t in terms):
+        score += 8
+    elif terms:
+        tips.append("أدخل كلمة موضوع الفيديو في الوصف")
+    first2, rest = " ".join(tags[:2]), " ".join(tags[2:])
+    if terms and any(t in first2 for t in terms):
+        score += 10
+    elif terms and any(t in rest for t in terms):
+        score += 5
+        tips.append("قدّم وسم الموضوع ضمن أول علامتين")
+    elif terms:
+        tips.append("أضف وسم الموضوع ضمن أول علامتين")
+    if lang == "en":
+        if title.casefold().startswith("ranking funniest") and len(title) <= POST_TITLE_MAX_CHARS:
+            score += 20
+        elif title.casefold().startswith("ranking"):
+            score += 12
+            tips.append("طابقه بصيغة Ranking Funniest {Topic} بحد ≤40 حرفاً")
+        elif title:
+            score += 6
+            tips.append("ابدأ العنوان بـ Ranking Funniest")
+        else:
+            tips.append("العنوان فارغ")
+    else:
+        if title and len(title) <= 100:
+            score += 20
+        elif title:
+            score += 10
+            tips.append("قصّر عنوان النشر العربي")
+        else:
+            tips.append("العنوان فارغ")
+    if desc.endswith(("?", "؟")) and not desc.endswith(("??", "؟؟", "?!")):
+        score += 6
+    elif desc:
+        score += 2
+        tips.append("اختم الوصف بعلامة استفهام واحدة ?/؟")
+    if 0 < len(desc) <= DESC_MAX_CHARS:
+        score += 5
+    elif desc:
+        tips.append("الوصف أطول من 125 حرفاً")
+    norm_tags = normalize_hashtags(block.get("hashtags") or [])
+    if "#ranking" in norm_tags and "#shorts" in norm_tags:
+        score += 4
+    return int(round(score)), tips, {"kw_chars": chars, "kw_count": count}
+
+def _expand_keywords_gemini(client, types, block: dict, topic: str, lang: str) -> list[str] | None:
+    """يطلب من Gemini توسيع الكلمات المفتاحية إلى 240–320 حرفاً. None عند أي فشل (fail-soft)."""
+    try:
+        title = one_line(block.get("post_title") or "")
+        current = ", ".join(one_line(str(k)) for k in (block.get("keywords") or []))
+        if lang == "ar":
+            prompt = (f"وسّع قائمة الكلمات المفتاحية لفيديو Shorts عربي بعنوان \"{title}\" وموضوعه: {topic}. "
+                      f"الكلمات الحالية: {current}. أعد فقط قائمة مفصولة بفواصل من 12–18 عبارة بحثية عربية "
+                      f"يكتبها المشاهدون فعلاً (الأكثر تحديداً أولاً ثم الأعم)، بطول إجمالي 240–320 حرفاً. "
+                      f"بلا هاشتاج وبلا ترقيم وبلا شرح.")
+        else:
+            prompt = (f"Expand SEO keywords for a YouTube Short titled \"{title}\" (topic: {topic}). "
+                      f"Current keywords: {current}. Reply ONLY with a comma-separated list of 12-18 search phrases "
+                      f"viewers actually type (most specific first, then broad), total length 240-320 characters. "
+                      f"No hashtags, no quotes, no numbering.")
+        text = ""
+        for model in get_writer_models()[:2]:
+            try:
+                resp = client.models.generate_content(
+                    model=model, contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="text/plain", temperature=0.4))
+                text = (getattr(resp, "text", "") or "").strip()
+                if text:
+                    break
+            except Exception:
+                continue
+        if not text:
+            return None
+        out, used = [], 0
+        for piece in re.split(r"[,\n]", text):
+            kw = one_line(piece.replace("#", "")).strip(" .\"'").casefold()
+            cost = len(kw) + 3
+            if kw and len(kw) >= 2 and kw not in out and not _blocked_word(kw, lang) \
+                    and used + cost <= KEYWORDS_MAX_CHARS:
+                out.append(kw)
+                used += cost
+        return out if len(", ".join(out)) >= SEO_KEYWORDS_MIN_CHARS else None
+    except Exception:
+        return None
+
+def apply_seo_audit(client, types, parts: list) -> None:
+    """يدقق بيانات النشر لكل جزء/لغة، يوسّع الكلمات القصيرة عبر Gemini عند الحاجة،
+    ويطبع تقريراً مختصراً في الطرفية ويخزّن أسطره في الكتلة لملف titles.txt. fail-soft كلياً."""
+    for idx, part in enumerate(parts or [], 1):
+        if not isinstance(part, dict):
+            continue
+        for lang in ("en", "ar"):
+            block = part.get(lang)
+            if not isinstance(block, dict):
+                continue
+            topic = one_line(part.get(f"topic_{lang}") or "")
+            try:
+                score, tips, stats = seo_audit(block, topic, lang)
+                if stats["kw_chars"] < SEO_KEYWORDS_MIN_CHARS or stats["kw_count"] < SEO_KEYWORDS_MIN_COUNT:
+                    expanded = _expand_keywords_gemini(client, types, block, topic, lang)
+                    if expanded:
+                        block["keywords"] = expanded
+                        score, tips, stats = seo_audit(block, topic, lang)
+                        log(f"    [مدقق SEO] وُسّعت الكلمات المفتاحية ({lang.upper()} جزء {idx}) إلى {stats['kw_chars']} حرفاً")
+                lines = [f"SEO_Score: {score}/100",
+                         f"SEO_Tags_Length: {stats['kw_chars']} chars ({stats['kw_count']} keywords, target 240-320)"]
+                if tips:
+                    lines.append("SEO_Tips: " + "؛ ".join(tips))
+                block["_seo_report"] = lines
+                tip_txt = (" | نصائح: " + "؛ ".join(tips)) if tips else ""
+                log(f"  [مدقق SEO] جزء {idx} {lang.upper()} | التقييم: {score}/100 | طول العلامات: {stats['kw_chars']} حرفاً{tip_txt}")
+            except Exception as exc:  # noqa: BLE001
+                log(f"    ! [مدقق SEO] تخطي ({lang} جزء {idx}): {str(exc)[:100]}")
+
 def validate_result(data: dict, num_parts: int, expected_ids: set[str], history: dict | None = None,
                     slots: dict | None = None) -> list[str]:
     parts = data.get("parts")
@@ -3214,6 +3372,10 @@ def write_copy(client, types, analysis: dict, num_parts: int) -> dict:
                         _t = f"{title} (Pt.{len(seen_at) + 1})"
                         if len(_t) <= POST_TITLE_MAX_CHARS:
                             wp["en"]["post_title"] = _t
+            try:
+                apply_seo_audit(client, types, data["parts"])
+            except Exception as exc:  # noqa: BLE001
+                log(f"    ! [مدقق SEO] تجاوز بأمان: {str(exc)[:100]}")
             return data
         feedback = "; ".join(errors)
         log(f"    ! الصياغة خالفت القواعد (محاولة {attempt}/{GENERATION_ATTEMPTS}): {feedback}")
