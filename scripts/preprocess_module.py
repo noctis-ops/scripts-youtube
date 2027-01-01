@@ -22,7 +22,9 @@ TONEMAP_FILTER = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonem
                   "zscale=t=bt709:m=bt709:r=tv,format=yuv420p,")
 SDR_TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
 # ‏-r 60 على المخرج لا كمرشح fps: المرشح بعد setpts يجمّد الإطار الأخير في نسخ ffmpeg القديمة
-ENCODE_ARGS = ["-r", "60", "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p"]
+# جودة قصوى قبل CapCut: crf 16 + preset slow + sws_flags lanczos (كان fast/crf22 فيفقد التفاصيل قبل المونتاج)
+ENCODE_ARGS = ["-r", "60", "-c:v", "libx264", "-preset", "slow", "-crf", "16",
+               "-pix_fmt", "yuv420p", "-sws_flags", "lanczos"]
 AUDIO_ARGS = ["-c:a", "aac", "-b:a", "128k"]
 # -map_metadata -1 يوقف النسخ من المصدر، و bitexact يمنع ffmpeg من كتابة وسم إصداره في الملف
 STRIP_ARGS = ["-map_metadata", "-1", "-map_chapters", "-1",
